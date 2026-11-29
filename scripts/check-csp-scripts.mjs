@@ -87,6 +87,31 @@ export function checkCspPolicy(csp) {
       );
     }
   }
+  // script / style 以外の参照 (img / iframe / form / base 等) を HTML 側で検査する前提
+  // (同一オリジンのみ、img は data: も可) を _headers 側が緩められたら失敗させる (#254)。
+  // 値は大文字小文字・順序を無視した集合として比較する。
+  const required = {
+    "default-src": ["'self'"],
+    "img-src": ["'self'", "data:"],
+    "connect-src": ["'self'"],
+    "object-src": ["'none'"],
+    "frame-ancestors": ["'none'"],
+    "base-uri": ["'self'"],
+    "form-action": ["'self'"],
+  };
+  for (const [name, expected] of Object.entries(required)) {
+    const values = directives.get(name);
+    if (values === undefined) {
+      violations.push(`CSP に ${name} がありません`);
+      continue;
+    }
+    const actual = [...new Set(values.map((v) => v.toLowerCase()))].sort();
+    if (actual.join(" ") !== [...expected].sort().join(" ")) {
+      violations.push(
+        `CSP の ${name} は ${expected.join(" ")} のみ許可です (現在: ${values.join(" ") || "(空)"})`
+      );
+    }
+  }
   // 要素 / 属性専用ディレクティブは script-src / style-src より優先される (#221)。
   // 存在する場合は HTML 検査の前提 (同一オリジンのみ) を超えないよう 'self' か
   // 属性専用は HTML 検査が常にインライン属性を拒否するので 'none' も許可する。
@@ -202,6 +227,144 @@ function collectJavascriptUrl(rawAttrs, violations) {
   }
 }
 
+// URL を解釈して同一オリジンか判定する。URL パーサーと同じく先頭の C0 制御文字・空白と
+// タブ / 改行を除去する。allowData なら data: URL も許可 (img-src 'self' data:)。
+function checkSameOriginRef(label, value, siteOrigin, violations, allowData) {
+  const normalized = value
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: URL 仕様の C0 制御文字除去
+    .replace(/^[\u0000- ]+/, "")
+    .replace(/[\t\n\r]/g, "");
+  if (allowData && /^data:/i.test(normalized)) return;
+  try {
+    if (new URL(normalized, `${siteOrigin}/`).origin !== siteOrigin) {
+      violations.push(`別オリジンの ${label} は CSP で拒否されます: ${value}`);
+    }
+  } catch {
+    violations.push(`${label} を解釈できません: ${value}`);
+  }
+}
+
+// srcset は「URL [記述子]」をカンマ区切りで並べた値。空白区切りのトークンのうち
+// 記述子 (1x / 100w) とカンマだけのものを除いたものを URL として扱う。
+// HTML Standard の srcset 解析に従う: 空白とカンマを読み飛ばし、空白までを URL とする。
+// URL 末尾にカンマがあればそこで候補が終わり (記述子なし)、無ければ次のカンマ
+// (括弧の外) までが記述子。記述子直後のカンマに空白は不要で、data: URL 内のカンマは保持される。
+function srcsetUrls(srcset) {
+  const urls = [];
+  let i = 0;
+  while (i < srcset.length) {
+    while (i < srcset.length && /[\s,]/.test(srcset[i])) i += 1;
+    const start = i;
+    while (i < srcset.length && !/\s/.test(srcset[i])) i += 1;
+    const url = srcset.slice(start, i).replace(/,+$/, "");
+    if (url !== "") urls.push(url);
+    if (srcset[i - 1] === ",") continue;
+    let depth = 0;
+    while (i < srcset.length && !(srcset[i] === "," && depth === 0)) {
+      if (srcset[i] === "(") depth += 1;
+      else if (srcset[i] === ")" && depth > 0) depth -= 1;
+      i += 1;
+    }
+  }
+  return urls;
+}
+
+// 取得を伴う rel (icon / preload 等)。canonical / alternate / author 等は取得しないので対象外。
+const FETCH_RELS = new Set([
+  "icon",
+  "apple-touch-icon",
+  "apple-touch-icon-precomposed",
+  "mask-icon",
+  "manifest",
+  "preload",
+  "prefetch",
+  "modulepreload",
+  "preconnect",
+  "dns-prefetch",
+  "prerender",
+]);
+
+// script / stylesheet 以外の外部参照は default-src / img-src / frame / form-action /
+// base-uri 'self' で拒否されるため、同一オリジンのみ許可する (#254)。
+// [タグ, 属性, data: を許可するか]。
+const REF_ATTRS = [
+  ["img", "src", true],
+  ["source", "src", false],
+  ["video", "src", false],
+  ["video", "poster", true],
+  ["audio", "src", false],
+  ["track", "src", false],
+  ["iframe", "src", false],
+  ["embed", "src", false],
+  ["object", "data", false],
+  ["input", "src", true],
+  ["form", "action", false],
+  ["button", "formaction", false],
+  ["input", "formaction", false],
+  ["base", "href", false],
+];
+
+function collectExternalRefs(tag, rawAttrs, siteOrigin, violations) {
+  const attrs = parseAttrs(rawAttrs);
+  for (const [t, name, allowData] of REF_ATTRS) {
+    const value = attrs.get(name);
+    if (t === tag && value !== undefined) {
+      checkSameOriginRef(
+        `${tag} ${name}`,
+        value,
+        siteOrigin,
+        violations,
+        allowData
+      );
+    }
+  }
+  if (tag === "img" || tag === "source") {
+    const srcset = attrs.get("srcset");
+    if (srcset !== undefined) {
+      for (const url of srcsetUrls(srcset)) {
+        checkSameOriginRef(
+          `${tag} srcset`,
+          url,
+          siteOrigin,
+          violations,
+          true // img-src 'self' data:
+        );
+      }
+    }
+  }
+  if (tag === "link") {
+    const rel = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
+    const href = attrs.get("href");
+    // 画像 preload は href を省略して imagesrcset だけで取得させられる。
+    const imagesrcset = attrs.get("imagesrcset");
+    if (imagesrcset !== undefined && rel.includes("preload")) {
+      for (const url of srcsetUrls(imagesrcset)) {
+        checkSameOriginRef(
+          "link imagesrcset",
+          url,
+          siteOrigin,
+          violations,
+          true // img-src 'self' data:
+        );
+      }
+    }
+    // stylesheet を含む場合は collectStylesheet が検査済み (二重報告しない)。
+    if (
+      href !== undefined &&
+      !rel.includes("stylesheet") &&
+      rel.some((r) => FETCH_RELS.has(r))
+    ) {
+      checkSameOriginRef(
+        `link (${rel.join(" ")}) href`,
+        href,
+        siteOrigin,
+        violations,
+        rel.some((r) => r.includes("icon"))
+      );
+    }
+  }
+}
+
 export function findViolations(html, siteOrigin) {
   const violations = [];
   // HTML コメントは実行されないので、script と同じ正規表現の選択肢として先頭から
@@ -242,6 +405,7 @@ export function findViolations(html, siteOrigin) {
       if (tag === "link") collectStylesheet(g.tagAttrs, siteOrigin, violations);
       else if (tag === "a" || tag === "area")
         collectJavascriptUrl(g.tagAttrs, violations);
+      collectExternalRefs(tag, g.tagAttrs, siteOrigin, violations);
     }
     if (g.attrs === undefined) continue;
     collectHandlers(g.attrs, violations);
