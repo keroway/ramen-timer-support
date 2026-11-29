@@ -246,11 +246,27 @@ function checkSameOriginRef(label, value, siteOrigin, violations, allowData) {
 
 // srcset は「URL [記述子]」をカンマ区切りで並べた値。空白区切りのトークンのうち
 // 記述子 (1x / 100w) とカンマだけのものを除いたものを URL として扱う。
+// HTML Standard の srcset 解析に従う: 空白とカンマを読み飛ばし、空白までを URL とする。
+// URL 末尾にカンマがあればそこで候補が終わり (記述子なし)、無ければ次のカンマ
+// (括弧の外) までが記述子。記述子直後のカンマに空白は不要で、data: URL 内のカンマは保持される。
 function srcsetUrls(srcset) {
-  return srcset
-    .split(/\s+/)
-    .map((t) => t.replace(/^,+|,+$/g, ""))
-    .filter((t) => t !== "" && !/^\d+(?:\.\d+)?[wx]$/i.test(t));
+  const urls = [];
+  let i = 0;
+  while (i < srcset.length) {
+    while (i < srcset.length && /[\s,]/.test(srcset[i])) i += 1;
+    const start = i;
+    while (i < srcset.length && !/\s/.test(srcset[i])) i += 1;
+    const url = srcset.slice(start, i).replace(/,+$/, "");
+    if (url !== "") urls.push(url);
+    if (srcset[i - 1] === ",") continue;
+    let depth = 0;
+    while (i < srcset.length && !(srcset[i] === "," && depth === 0)) {
+      if (srcset[i] === "(") depth += 1;
+      else if (srcset[i] === ")" && depth > 0) depth -= 1;
+      i += 1;
+    }
+  }
+  return urls;
 }
 
 // 取得を伴う rel (icon / preload 等)。canonical / alternate / author 等は取得しないので対象外。
@@ -319,6 +335,19 @@ function collectExternalRefs(tag, rawAttrs, siteOrigin, violations) {
   if (tag === "link") {
     const rel = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
     const href = attrs.get("href");
+    // 画像 preload は href を省略して imagesrcset だけで取得させられる。
+    const imagesrcset = attrs.get("imagesrcset");
+    if (imagesrcset !== undefined && rel.includes("preload")) {
+      for (const url of srcsetUrls(imagesrcset)) {
+        checkSameOriginRef(
+          "link imagesrcset",
+          url,
+          siteOrigin,
+          violations,
+          true // img-src 'self' data:
+        );
+      }
+    }
     // stylesheet を含む場合は collectStylesheet が検査済み (二重報告しない)。
     if (
       href !== undefined &&
