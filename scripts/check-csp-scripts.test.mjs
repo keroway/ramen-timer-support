@@ -52,7 +52,8 @@ test("CSP の緩和・削除を拒否する (#219)", () => {
     1
   );
   assert.equal(checkCspPolicy(null).length, 1);
-  assert.equal(checkCspPolicy("default-src 'self'").length, 2);
+  // script-src / style-src に加え、img-src 等 6 ディレクティブの欠落 (#254)
+  assert.equal(checkCspPolicy("default-src 'self'").length, 8);
 });
 
 test("要素 / 属性専用ディレクティブによる許可元の変更を拒否する (#221)", () => {
@@ -105,7 +106,8 @@ test("限定パスの後の /* の CSP を検証する (#229)", () => {
     `/private/*\n  Content-Security-Policy: ${GOOD}\n\n/*\n  Content-Security-Policy: script-src *; style-src *\n`
   );
   assert.equal(csp, "script-src *; style-src *");
-  assert.equal(checkCspPolicy(csp).length, 2);
+  // script-src / style-src の緩和 2 件 + 未定義の 7 ディレクティブ (#254)
+  assert.equal(checkCspPolicy(csp).length, 9);
 });
 
 test("/* より前の限定パスがあっても /* の CSP を取り出す (#229)", () => {
@@ -328,10 +330,74 @@ test("同一オリジンの stylesheet 参照と非 stylesheet の link は通�
     '<link rel="stylesheet" href="/styles.css">',
     '<link rel="stylesheet" href="styles.css">',
     `<link rel="stylesheet" href="${SITE}/styles.css">`,
-    '<link rel="icon" href="https://example.invalid/favicon.svg">',
+    '<link rel="icon" href="/favicon.svg">',
     '<link rel="canonical" href="https://example.invalid/">',
+    '<link rel="alternate" href="https://example.invalid/feed.xml">',
   ]) {
     assert.deepEqual(findViolations(page(html), SITE), [], html);
+  }
+});
+
+test("script / stylesheet 以外の別オリジン参照を拒否する (#254)", () => {
+  for (const html of [
+    '<img src="https://example.invalid/a.png">',
+    '<img src="//example.invalid/a.png">',
+    '<img src="/a.png" srcset="/a.png 1x, https://example.invalid/b.png 2x">',
+    '<picture><source srcset="https://example.invalid/a.webp"></picture>',
+    '<iframe src="https://example.invalid/"></iframe>',
+    '<embed src="https://example.invalid/a.swf">',
+    '<object data="https://example.invalid/a.swf"></object>',
+    '<form action="https://example.invalid/post"></form>',
+    '<form action="javascript:alert(1)"></form>',
+    '<button formaction="https://example.invalid/post">x</button>',
+    '<base href="https://example.invalid/">',
+    '<video src="https://example.invalid/a.mp4"></video>',
+    '<link rel="icon" href="https://example.invalid/favicon.svg">',
+    '<link rel="preload" href="https://example.invalid/a.woff2" as="font">',
+    '<link rel="preconnect" href="https://example.invalid">',
+    '<link rel="manifest" href="https://example.invalid/m.json">',
+    '<iframe src="data:text/html,x"></iframe>',
+    '<img src="https&colon;//example.invalid/a.png">',
+  ]) {
+    assert.equal(findViolations(page(html), SITE).length, 1, html);
+  }
+});
+
+test("同一オリジン・data: 画像の参照と template / コメント内は通る (#254)", () => {
+  for (const html of [
+    '<img src="/a.png" alt="">',
+    '<img src="a.png" srcset="/a.png 1x, /b.png 2x" alt="">',
+    `<img src="${SITE}/a.png" alt="">`,
+    '<img src="data:image/png;base64,AAAA" alt="">',
+    '<link rel="icon" href="data:image/svg+xml,x">',
+    '<form action="/search" method="get"></form>',
+    '<form method="post"></form>',
+    '<base href="/">',
+    '<iframe src="/embed/"></iframe>',
+    '<template><img src="https://example.invalid/a.png"></template>',
+    '<!-- <img src="https://example.invalid/a.png"> -->',
+    "<p>img src=https://example.invalid/a.png の説明</p>",
+  ]) {
+    assert.deepEqual(findViolations(page(html), SITE), [], html);
+  }
+});
+
+test("img-src 等の緩和・削除を拒否する (#254)", () => {
+  const base = headersCsp();
+  for (const [from, to] of [
+    ["img-src 'self' data:", "img-src 'self' data: https://example.invalid"],
+    ["img-src 'self' data:", "img-src *"],
+    ["connect-src 'self'", "connect-src *"],
+    ["object-src 'none'", "object-src 'self'"],
+    ["frame-ancestors 'none'", "frame-ancestors *"],
+    ["base-uri 'self'", "base-uri *"],
+    ["form-action 'self'", "form-action *"],
+    ["default-src 'self'", "default-src *"],
+    ["form-action 'self'", ""],
+    ["img-src 'self' data:", ""],
+  ]) {
+    assert.ok(base.includes(from), from);
+    assert.equal(checkCspPolicy(base.replace(from, to)).length, 1, `${to}`);
   }
 });
 
