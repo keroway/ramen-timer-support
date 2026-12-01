@@ -145,10 +145,42 @@ function collectConditions(source, chain = [], found = new Map()) {
   return found;
 }
 
-// 指定モード・指定条件 (条件の連なり。空 = 条件なし) で適用される :root の宣言を、
-// ソース順に後勝ちで重ねる。配色以外の条件付き at-rule は、入れ子の外側から順に
-// condition と一致するときだけ適用する。他セレクタの同名プロパティは混入させない (#123)。
-function applyRoots(source, mode, condition, decls, seen, depth = 0) {
+// 同時に成立させる条件の組み合わせ (variant) を列挙する (#259)。active は成立させる
+// 条件経路キー (" > " 連結) の集合で、空 = 条件なし。兄弟の @media / @supports は
+// 同時に成立しうるため、全ての部分集合を検査する (親が成立しない入れ子の子は除く)。
+// 排他的な条件 (max-width と min-width など) の組み合わせも検査するが、個別の variant も
+// 残すので見逃しは増えず、不成立な組み合わせは安全側 (誤検知) に倒れる。
+const MAX_CONDITIONS = 10;
+
+function buildVariants(source) {
+  const found = [...collectConditions(source).entries()];
+  if (found.length > MAX_CONDITIONS) {
+    throw new Error(
+      `配色以外の @media / @supports が ${MAX_CONDITIONS} 個を超えており、同時成立の組み合わせを検査できません (${found.length} 個)`
+    );
+  }
+  const variants = [];
+  for (let mask = 0; mask < 1 << found.length; mask += 1) {
+    const active = new Set(
+      found.filter((_, i) => mask & (1 << i)).map(([key]) => key)
+    );
+    const closed = [...active].every((key) => {
+      const idx = key.lastIndexOf(" > ");
+      return idx < 0 || active.has(key.slice(0, idx));
+    });
+    if (closed) variants.push(active);
+  }
+  return variants;
+}
+
+function variantLabel(mode, active) {
+  return active.size === 0 ? mode : `${mode} ${[...active].join(" + ")}`;
+}
+
+// 指定モード・指定条件 (成立させる条件経路キーの集合。空 = 条件なし) で適用される :root の
+// 宣言を、ソース順に後勝ちで重ねる。配色以外の条件付き at-rule は、入れ子の経路が
+// active に含まれるときだけ適用する。他セレクタの同名プロパティは混入させない (#123)。
+function applyRoots(source, mode, active, decls, seen, chain = []) {
   for (const { prelude, body } of parseBlocks(source)) {
     // セレクタリスト (:root, .unused) 内の :root も :root への適用として扱う (#231)。
     if (
@@ -160,17 +192,11 @@ function applyRoots(source, mode, condition, decls, seen, depth = 0) {
     } else if (isConditional(prelude)) {
       const scheme = schemeAppliesTo(prelude, mode);
       if (scheme === false) continue;
-      if (scheme === null && prelude !== condition[depth]) continue;
+      const next = scheme === null ? [...chain, prelude] : chain;
+      if (scheme === null && !active.has(next.join(" > "))) continue;
       if (scheme === true)
         seen[mode === "dark" ? "darkRoot" : "lightRoot"] = true;
-      applyRoots(
-        body,
-        mode,
-        condition,
-        decls,
-        seen,
-        scheme === null ? depth + 1 : depth
-      );
+      applyRoots(body, mode, active, decls, seen, next);
     }
   }
 }
@@ -180,22 +206,21 @@ function applyRoots(source, mode, condition, decls, seen, depth = 0) {
 // 掛け合わせて検査する。条件が満たされない場合と満たされる場合の両方を見るため、
 // 幅条件内の上書きも、それが外れた状態の元の値も見逃さない。
 function collectModes(source) {
-  const conditions = [[], ...collectConditions(source).values()];
+  const variants = buildVariants(source);
   const modes = [];
   let hasLightRoot = false;
   let hasDarkRoot = false;
   for (const mode of ["light", "dark"]) {
-    for (const condition of conditions) {
+    for (const active of variants) {
       const decls = new Map();
       const seen = {};
-      applyRoots(source, mode, condition, decls, seen);
-      if (condition.length === 0) {
+      applyRoots(source, mode, active, decls, seen);
+      if (active.size === 0) {
         if (seen.root) hasLightRoot = true;
         if (mode === "dark" && seen.darkRoot) hasDarkRoot = true;
       }
       modes.push({
-        name:
-          condition.length === 0 ? mode : `${mode} ${condition.join(" > ")}`,
+        name: variantLabel(mode, active),
         mode,
         decls,
       });
@@ -265,24 +290,18 @@ function parseProps(body) {
 }
 
 // セレクタに一致するルールの宣言を、指定モード・指定条件 (条件の連なり。空 = 条件なし)
-// で適用される at-rule 内も含めてソース順に集める。配色以外の条件は、入れ子の外側から順に
-// condition と一致するときだけ適用し、排他的な条件同士の上書きを混同しない (#162)。
-function collectRules(source, selector, mode, condition, depth = 0) {
+// で適用される at-rule 内も含めてソース順に集める。配色以外の条件は、入れ子の経路が
+// active (成立させる条件経路キーの集合) に含まれるときだけ適用し、成立させない条件内の
+// 上書きを混同しない (#162, #259)。
+function collectRules(source, selector, mode, active, chain = []) {
   const rules = [];
   for (const { prelude, body } of parseBlocks(source)) {
     if (isConditional(prelude)) {
       const scheme = schemeAppliesTo(prelude, mode);
       if (scheme === false) continue;
-      if (scheme === null && prelude !== condition[depth]) continue;
-      rules.push(
-        ...collectRules(
-          body,
-          selector,
-          mode,
-          condition,
-          scheme === null ? depth + 1 : depth
-        )
-      );
+      const next = scheme === null ? [...chain, prelude] : chain;
+      if (scheme === null && !active.has(next.join(" > "))) continue;
+      rules.push(...collectRules(body, selector, mode, active, next));
     } else if (prelude.split(",").some((s) => s.trim() === selector)) {
       const props = parseProps(body);
       props.custom = parseDeclarations(body);
@@ -326,18 +345,17 @@ const WHITE_TEXT_TARGETS = [
   },
 ];
 
-const conditions = [[], ...collectConditions(css).values()];
+const variants = buildVariants(css);
 for (const mode of ["light", "dark"]) {
-  for (const condition of conditions) {
-    const label =
-      condition.length === 0 ? mode : `${mode} ${condition.join(" > ")}`;
+  for (const active of variants) {
+    const label = variantLabel(mode, active);
     for (const { selector, bg, base } of WHITE_TEXT_TARGETS) {
-      const own = collectRules(css, selector, mode, condition);
-      if (condition.length === 0 && own.length === 0) {
+      const own = collectRules(css, selector, mode, active);
+      if (active.size === 0 && own.length === 0) {
         throw new Error(`${selector} のルールが見つかりません`);
       }
       const rules = [
-        ...(base ? collectRules(css, base, mode, condition) : []),
+        ...(base ? collectRules(css, base, mode, active) : []),
         ...own,
       ];
       const bgValue = lastValue(rules, ["background", "background-color"]);
