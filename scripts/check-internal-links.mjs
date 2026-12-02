@@ -3,6 +3,7 @@
 // 指すことをオフラインで検証する (#263)。外部オリジン・mailto: 等は対象外で、
 // クエリの中身は検証しない。フラグメントはスキップリンク (class="skip-link" の
 // href="#...") だけ、同じページに対応する id があることを検証する (#265)。
+// 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -21,6 +22,7 @@ export function findLinks(html) {
   const links = [];
   const skipTargets = [];
   const ids = new Set();
+  const ogImages = [];
   let base;
   for (const { groups } of html.matchAll(TOKEN)) {
     const tag = groups.tag?.toLowerCase();
@@ -28,6 +30,9 @@ export function findLinks(html) {
     const attrs = parseAttrs(groups.attrs);
     const id = attrs.get("id");
     if (id) ids.add(id);
+    if (tag === "meta" && attrs.get("property") === "og:image") {
+      ogImages.push(attrs.get("content") ?? "");
+    }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = attrs.get("href");
     if (href === undefined) continue;
@@ -41,7 +46,7 @@ export function findLinks(html) {
       skipTargets.push(href);
     }
   }
-  return { base, links, skipTargets, ids };
+  return { base, links, skipTargets, ids, ogImages };
 }
 
 // ブラウザはフラグメントそのまま、次にパーセント復号した値で id を探す。
@@ -78,7 +83,27 @@ function candidates(distDir, pathname) {
   return [path, `${path}.html`, join(path, "index.html")];
 }
 
+// 画像 URL はファイルそのものを指すので、.html や index.html の補完はしない。
+// 戻り値は欠落内容。外部オリジンか実在すれば null。
+function missingImage(distDir, siteOrigin, pageUrl, content) {
+  let url;
+  let pathname;
+  try {
+    if (content === "") throw new Error("空の URL");
+    url = new URL(content, pageUrl);
+    if (url.origin !== siteOrigin) return null;
+    pathname = decodeURIComponent(url.pathname);
+    if (pathname.includes("\0")) throw new Error("NUL を含むパス");
+  } catch {
+    return "(解釈できない URL)";
+  }
+  const path = join(distDir, pathname);
+  if (isInside(distDir, path) && isFile(path)) return null;
+  return relative(distDir, path).split(sep).join("/");
+}
+
 // 戻り値は { count: 検査した HTML 数, broken: [{ source, href, expected }] }。
+// og:image の欠落は { source, ogImage, expected }。
 export function checkInternalLinks(distDir, siteOrigin) {
   const broken = [];
   let count = 0;
@@ -89,9 +114,13 @@ export function checkInternalLinks(distDir, siteOrigin) {
       source.replace(/(^|\/)index\.html$/, "$1"),
       `${siteOrigin}/`
     );
-    const { base, links, skipTargets, ids } = findLinks(
+    const { base, links, skipTargets, ids, ogImages } = findLinks(
       readFileSync(file, "utf8")
     );
+    for (const ogImage of ogImages) {
+      const expected = missingImage(distDir, siteOrigin, pageUrl, ogImage);
+      if (expected !== null) broken.push({ source, ogImage, expected });
+    }
     for (const href of skipTargets) {
       if (hasTarget(ids, href)) continue;
       broken.push({ source, href, expected: `id="${href.slice(1)}"` });
@@ -126,10 +155,12 @@ function main() {
     console.error("dist/ に HTML がありません。先に build を実行してください");
     process.exit(1);
   }
-  for (const { source, href, expected } of broken) {
-    console.error(
-      `dist/${source}: リンク切れ href="${href}" (欠落: ${expected})`
-    );
+  for (const { source, href, ogImage, expected } of broken) {
+    const ref =
+      ogImage === undefined
+        ? `リンク切れ href="${href}"`
+        : `og:image の参照切れ content="${ogImage}"`;
+    console.error(`dist/${source}: ${ref} (欠落: ${expected})`);
   }
   if (broken.length > 0) process.exit(1);
   console.log(`内部リンク検査: ${count} ファイル OK`);

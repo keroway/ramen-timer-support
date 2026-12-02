@@ -101,6 +101,36 @@ test("相対リンクは base href を基準に解決する", (t) => {
   );
 });
 
+const og = (content) => `<meta property="og:image" content="${content}">`;
+
+test("実在する og:image と外部オリジンの og:image は通る", (t) => {
+  const result = check(t, {
+    "index.html": og(`${ORIGIN}/og-image.png`),
+    "privacy/index.html": og("https://other.example/missing.png"),
+    "og-image.png": "",
+  });
+  assert.deepEqual(result, { count: 2, broken: [] });
+});
+
+test("og:image が欠落していれば参照元と欠落画像を報告する", (t) => {
+  const ogImage = `${ORIGIN}/og-image.png`;
+  const { broken } = check(t, { "index.html": og(ogImage) });
+  assert.deepEqual(broken, [
+    { source: "index.html", ogImage, expected: "og-image.png" },
+  ]);
+});
+
+test("空の og:image と .html でしか解決できない og:image は失敗する", (t) => {
+  const { broken } = check(t, {
+    "index.html": `${og("")}${og("/card")}`,
+    "card.html": "",
+  });
+  assert.deepEqual(
+    broken.map((b) => b.expected),
+    ["(解釈できない URL)", "card"]
+  );
+});
+
 test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {
   // "/..%2F<dist 名>-x" は dist の外 (兄弟) を指す。そこに実ファイルがあっても不可。
   const dist = mkdtempSync(join(tmpdir(), "links-"));
