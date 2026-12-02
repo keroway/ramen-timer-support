@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // dist/**/*.html の内部ナビゲーションリンク (a / area の href) が dist/ 内の成果物を
 // 指すことをオフラインで検証する (#263)。外部オリジン・mailto: 等は対象外で、
-// フラグメント (#...) とクエリの中身は検証しない。
+// クエリの中身は検証しない。フラグメントはスキップリンク (class="skip-link" の
+// href="#...") だけ、同じページに対応する id があることを検証する (#265)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -18,16 +19,40 @@ const TOKEN =
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
+  const skipTargets = [];
+  const ids = new Set();
   let base;
   for (const { groups } of html.matchAll(TOKEN)) {
     const tag = groups.tag?.toLowerCase();
+    if (tag === undefined) continue;
+    const attrs = parseAttrs(groups.attrs);
+    const id = attrs.get("id");
+    if (id) ids.add(id);
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
-    const href = parseAttrs(groups.attrs).get("href");
+    const href = attrs.get("href");
     if (href === undefined) continue;
-    if (tag === "base") base ??= href;
-    else links.push(href);
+    if (tag === "base") {
+      base ??= href;
+      continue;
+    }
+    links.push(href);
+    const classes = (attrs.get("class") ?? "").split(/\s+/);
+    if (classes.includes("skip-link") && href.startsWith("#")) {
+      skipTargets.push(href);
+    }
   }
-  return { base, links };
+  return { base, links, skipTargets, ids };
+}
+
+// ブラウザはフラグメントそのまま、次にパーセント復号した値で id を探す。
+function hasTarget(ids, href) {
+  const fragment = href.slice(1);
+  if (ids.has(fragment)) return true;
+  try {
+    return ids.has(decodeURIComponent(fragment));
+  } catch {
+    return false;
+  }
 }
 
 // "%2F.." などの復号で distDir の外を指すパスは成果物とみなさない。
@@ -64,7 +89,13 @@ export function checkInternalLinks(distDir, siteOrigin) {
       source.replace(/(^|\/)index\.html$/, "$1"),
       `${siteOrigin}/`
     );
-    const { base, links } = findLinks(readFileSync(file, "utf8"));
+    const { base, links, skipTargets, ids } = findLinks(
+      readFileSync(file, "utf8")
+    );
+    for (const href of skipTargets) {
+      if (hasTarget(ids, href)) continue;
+      broken.push({ source, href, expected: `id="${href.slice(1)}"` });
+    }
     const resolveFrom = baseUrl(base, pageUrl);
     for (const href of links) {
       let url;
