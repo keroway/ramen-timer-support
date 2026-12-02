@@ -15,15 +15,31 @@ const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 const TOKEN =
   /<!--(?:-?>|[\s\S]*?(?:-->|$))|<(?<raw>script|style|textarea|title)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?(?:<\/\k<raw>\s*>|$)|<(?<tag>[a-z][^\s/>]*)(?<attrs>(?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
 
+// base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
+  let base;
   for (const { groups } of html.matchAll(TOKEN)) {
     const tag = groups.tag?.toLowerCase();
-    if (tag !== "a" && tag !== "area") continue;
+    if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = parseAttrs(groups.attrs).get("href");
-    if (href !== undefined) links.push(href);
+    if (href === undefined) continue;
+    if (tag === "base") base ??= href;
+    else links.push(href);
   }
-  return links;
+  return { base, links };
+}
+
+// "%2F.." などの復号で distDir の外を指すパスは成果物とみなさない。
+function isInside(dir, path) {
+  const rel = relative(dir, path);
+  return rel !== ".." && !rel.startsWith(`..${sep}`);
+}
+
+// base がない、または解釈できなければページ URL が基準になる。
+function baseUrl(base, pageUrl) {
+  if (base === undefined || !URL.canParse(base, pageUrl)) return pageUrl;
+  return new URL(base, pageUrl);
 }
 
 function isFile(path) {
@@ -48,19 +64,22 @@ export function checkInternalLinks(distDir, siteOrigin) {
       source.replace(/(^|\/)index\.html$/, "$1"),
       `${siteOrigin}/`
     );
-    for (const href of findLinks(readFileSync(file, "utf8"))) {
+    const { base, links } = findLinks(readFileSync(file, "utf8"));
+    const resolveFrom = baseUrl(base, pageUrl);
+    for (const href of links) {
       let url;
       let pathname;
       try {
-        url = new URL(href, pageUrl);
+        url = new URL(href, resolveFrom);
         if (url.origin !== siteOrigin) continue;
         pathname = decodeURIComponent(url.pathname);
+        if (pathname.includes("\0")) throw new Error("NUL を含むパス");
       } catch {
         broken.push({ source, href, expected: "(解釈できない URL)" });
         continue;
       }
       const paths = candidates(distDir, pathname);
-      if (paths.some(isFile)) continue;
+      if (paths.some((p) => isInside(distDir, p) && isFile(p))) continue;
       const expected = paths
         .map((p) => relative(distDir, p).split(sep).join("/"))
         .join(" / ");

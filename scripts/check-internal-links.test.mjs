@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { checkInternalLinks, findLinks } from "./check-internal-links.mjs";
 
@@ -59,5 +59,34 @@ test("誤記したリンクは参照元と欠落先を報告する", (t) => {
 
 test("コメント・script・属性値の中のリンクは拾わない", () => {
   const html = `<!-- <a href="/c"> --><script>'<a href="/s">'</script><div title='<a href="/t">'></div><a data-href="/d" href=/ok>x</a>`;
-  assert.deepEqual(findLinks(html), ["/ok"]);
+  assert.deepEqual(findLinks(html).links, ["/ok"]);
+});
+
+test("相対リンクは base href を基準に解決する", (t) => {
+  const { broken } = check(t, {
+    "index.html": `<base href="/missing/">${links("privacy")}`,
+    "privacy/index.html": "",
+  });
+  assert.deepEqual(
+    broken.map((b) => b.href),
+    ["privacy"]
+  );
+});
+
+test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {
+  // "/..%2F<dist 名>-x" は dist の外 (兄弟) を指す。そこに実ファイルがあっても不可。
+  const dist = mkdtempSync(join(tmpdir(), "links-"));
+  const outside = `${dist}-outside`;
+  t.after(() => {
+    rmSync(dist, { recursive: true, force: true });
+    rmSync(outside, { force: true });
+  });
+  writeFileSync(outside, "");
+  const escaping = `/..%2F${basename(outside)}`;
+  writeFileSync(join(dist, "index.html"), links(escaping, "/%00"));
+  const { broken } = checkInternalLinks(dist, ORIGIN);
+  assert.deepEqual(
+    broken.map((b) => b.href),
+    [escaping, "/%00"]
+  );
 });
