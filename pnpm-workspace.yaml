@@ -59,3 +59,6 @@ overrides:
   "http-cache-semantics@<4.3.0": ">=4.3.0 <5"
   # GHSA-mrhx-c7xc-m3w5 (zod <4.6.6, CVSS 8.2) (#196)。
   "zod@>=4.0.0 <4.6.6": ">=4.6.6 <5"
+  # GHSA-37g9-w4hg-h9qr (ws <8.23.0, CVSS 7.5)。
+  # wrangler > miniflare 経由 (ローカル実行ランタイムのみ、デプロイ成果物には含まれない) (#261)。
+  "ws@>=8.0.0 <8.23.0": ">=8.23.0 <9"
