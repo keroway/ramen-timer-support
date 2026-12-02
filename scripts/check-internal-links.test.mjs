@@ -57,6 +57,34 @@ test("誤記したリンクは参照元と欠落先を報告する", (t) => {
   ]);
 });
 
+const skip = (href) => `<a href="${href}" class="skip-link">x</a>`;
+
+test("スキップリンクの遷移先 id があれば通る", (t) => {
+  const page = `${skip("#main")}<main id="main"></main>`;
+  const result = check(t, {
+    "index.html": page,
+    "privacy/index.html": page,
+    "404.html": `${skip("#%E6%9C%AC")}<main id="本"></main>`,
+  });
+  assert.deepEqual(result, { count: 3, broken: [] });
+});
+
+test("main の id を改名すると参照元と欠落した id を報告する", (t) => {
+  const page = `${skip("#main")}<!-- <i id="main"> --><main id="content" data-id="main"></main>`;
+  const { broken } = check(t, {
+    "index.html": page,
+    "privacy/index.html": page,
+  });
+  assert.deepEqual(
+    broken.sort((a, b) => a.source.localeCompare(b.source)),
+    ["index.html", "privacy/index.html"].map((source) => ({
+      source,
+      href: "#main",
+      expected: 'id="main"',
+    }))
+  );
+});
+
 test("コメント・script・属性値の中のリンクは拾わない", () => {
   const html = `<!-- <a href="/c"> --><script>'<a href="/s">'</script><div title='<a href="/t">'></div><a data-href="/d" href=/ok>x</a>`;
   assert.deepEqual(findLinks(html).links, ["/ok"]);
