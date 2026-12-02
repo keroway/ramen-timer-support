@@ -19,11 +19,11 @@ pnpm run check        # astro check（型・.astro の整合性チェック）
 pnpm run lint         # biome ci（*.ts / *.js / *.mjs / *.json のみ、フォーマット崩れも検出）
 pnpm run format       # biome format --write . && prettier --write "**/*.{astro,css}"
 pnpm run format:check # format の内容を変更せず検証（CI で使用）
-pnpm run a11y         # html-validate "dist/**/*.html"（アクセシビリティ回帰の検知。build 後の dist/ が対象）
+pnpm run a11y         # html-validate "dist/**/*.html"（アクセシビリティ回帰の検知。CSP・内部リンク切れの検査も実行。build 後の dist/ が対象）
 pnpm run generate:og-image # assets/og-image.svg から public/og-image.png (1200x630) を生成
 ```
 
-PR 前に `pnpm run format:check && pnpm run check && pnpm run check:contrast && pnpm run check:contrast:test && pnpm run check:csp:test && pnpm run build && pnpm run a11y` を通すこと（CI と同じ）。Node バージョンは [`.nvmrc`](.nvmrc) が唯一のソース（CI もここから読む）。pnpm バージョンは `package.json` の `packageManager` が唯一のソースで、workflow の `pnpm/action-setup` に `with.version` を書かない（両方あると値の食い違いで action が落ち、Renovate の片側だけの更新 PR が必ず fail する。#108）。
+PR 前に `pnpm run format:check && pnpm run check && pnpm run check:contrast && pnpm run check:contrast:test && pnpm run check:csp:test && pnpm run check:links:test && pnpm run build && pnpm run a11y` を通すこと（CI と同じ）。Node バージョンは [`.nvmrc`](.nvmrc) が唯一のソース（CI もここから読む）。pnpm バージョンは `package.json` の `packageManager` が唯一のソースで、workflow の `pnpm/action-setup` に `with.version` を書かない（両方あると値の食い違いで action が落ち、Renovate の片側だけの更新 PR が必ず fail する。#108）。
 
 ## ディレクトリ構成
 

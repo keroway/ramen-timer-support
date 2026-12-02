@@ -167,7 +167,7 @@ function decodeCharRefs(value) {
 
 // 属性列を先頭から順に走査し、引用符内の文字列を別属性として拾わない (#139)。
 // 同名属性が重複した場合は HTML 仕様どおり最初のものを採用する。
-function parseAttrs(attrs) {
+export function parseAttrs(attrs) {
   const map = new Map();
   const re = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
   for (const m of attrs.matchAll(re)) {
@@ -435,7 +435,7 @@ export function findViolations(html, siteOrigin) {
   return violations;
 }
 
-function* htmlFiles(dir) {
+export function* htmlFiles(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) yield* htmlFiles(path);

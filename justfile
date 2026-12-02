@@ -9,6 +9,7 @@ build:
 test:
     pnpm run check:contrast:test
     pnpm run check:csp:test
+    pnpm run check:links:test
 
 lint:
     pnpm run lint
@@ -25,6 +26,7 @@ check:
     pnpm run check:contrast
     pnpm run check:contrast:test
     pnpm run check:csp:test
+    pnpm run check:links:test
 
 # dist/ をビルドしてから a11y（html-validate）チェックを実行
 a11y:
