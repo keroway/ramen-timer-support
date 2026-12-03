@@ -148,6 +148,29 @@ test("hidden 付きの他に有効なスキップリンクがあれば通る", (
   assert.deepEqual(broken, []);
 });
 
+test("template 内のスキップリンクや main だけでは失敗する", (t) => {
+  const main = '<main id="main"></main>';
+  const { broken } = check(
+    t,
+    {
+      "index.html": `<template><template></template>${skip("#main")}</template>${main}`,
+      "404.html": `${skip("#main")}<template>${main}</template>`,
+    },
+    skipRequired
+  );
+  const missing = "<main> へのスキップリンク";
+  assert.deepEqual(
+    broken.map(({ source, expected }) => `${source}: ${expected}`).sort(),
+    [`404.html: ${missing}`, '404.html: id="main"', `index.html: ${missing}`]
+  );
+});
+
+test("template の外にも有効なスキップリンクがあれば通る", (t) => {
+  const page = `<template>${skip("#main")}</template>${skip("#main")}<main id="main"></main>`;
+  const { broken } = check(t, { "index.html": page }, skipRequired);
+  assert.deepEqual(broken, []);
+});
+
 test("コメント・script・属性値の中のリンクは拾わない", () => {
   const html = `<!-- <a href="/c"> --><script>'<a href="/s">'</script><div title='<a href="/t">'></div><a data-href="/d" href=/ok>x</a>`;
   assert.deepEqual(findLinks(html).links, ["/ok"]);

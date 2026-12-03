@@ -40,17 +40,20 @@ export function findLinks(html) {
   const ogImages = [];
   const assets = [];
   let base;
-  // <template> の中身は適用されないので、スタイルシートの有無には数えない (#282)。
+  // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
+  // スキップリンクとその遷移先 (#287) には数えない。
   let templateDepth = 0;
   for (const { groups } of html.matchAll(TOKEN)) {
     if (groups.templateEnd && templateDepth > 0) templateDepth -= 1;
     const tag = groups.tag?.toLowerCase();
     if (tag === undefined) continue;
+    // <template> 要素自体は文書に現れるので、深さを増やす前に判定する。
+    const inert = templateDepth > 0;
     if (tag === "template") templateDepth += 1;
     const attrs = parseAttrs(groups.attrs);
     const id = attrs.get("id");
-    if (id) ids.add(id);
-    if (id && tag === "main") mainIds.add(id);
+    if (id && !inert) ids.add(id);
+    if (id && !inert && tag === "main") mainIds.add(id);
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
     }
@@ -60,7 +63,6 @@ export function findLinks(html) {
       const rel = rels.includes("stylesheet")
         ? "stylesheet"
         : rels.find((r) => ASSET_RELS.has(r));
-      const inert = templateDepth > 0;
       if (rel) assets.push({ rel, href: attrs.get("href") ?? "", inert });
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
@@ -72,7 +74,7 @@ export function findLinks(html) {
     }
     links.push(href);
     const classes = (attrs.get("class") ?? "").split(/\s+/);
-    if (classes.includes("skip-link") && href.startsWith("#")) {
+    if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
       if (!attrs.has("hidden")) usableSkipTargets.push(href);
     }
