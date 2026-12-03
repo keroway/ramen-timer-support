@@ -28,7 +28,12 @@ const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 // コメントと、中身がテキスト扱いの要素は読み飛ばす。開始タグは引用符付き属性値ごと
 // 消費し、属性値内の "<a href>" を拾わない。
 const TOKEN =
-  /<!--(?:-?>|[\s\S]*?(?:-->|$))|<\/(?<templateEnd>template)(?=[\s/>])[^>]*>|<(?<raw>script|style|textarea|title)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?(?:<\/\k<raw>\s*>|$)|<(?<tag>[a-z][^\s/>]*)(?<attrs>(?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+  /<!--(?:-?>|[\s\S]*?(?:-->|$))|<\/(?<end>[a-z][^\s/>]*)[^>]*>|<(?<raw>script|style|textarea|title)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?(?:<\/\k<raw>\s*>|$)|<(?<tag>[a-z][^\s/>]*)(?<attrs>(?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+
+// 終了タグを持たない要素 (HTML Standard の void elements)。
+const VOID_TAGS = new Set(
+  "area base br col embed hr img input link meta source track wbr".split(" ")
+);
 
 // media の全クエリが印刷向けなら、画面にはスタイルが適用されない (#293)。
 function isPrintOnly(media) {
@@ -44,8 +49,13 @@ function isPrintOnly(media) {
 export function findLinks(html) {
   const links = [];
   const skipTargets = [];
-  // hidden でないスキップリンクだけが必須リンクの候補になる (#278)。
+  // 自身も祖先も hidden でないスキップリンクだけが必須リンクの候補になる
+  // (#278, #294)。
   const usableSkipTargets = [];
+  // 最も外側の hidden 要素のタグ名と、同名要素の入れ子の深さ。終了タグを
+  // 省略した要素は閉じないままになり、後続も hidden 扱い (検査は失敗側) になる。
+  let hiddenTag;
+  let hiddenDepth = 0;
   const ids = new Set();
   const mainIds = new Set();
   const ogImages = [];
@@ -56,13 +66,27 @@ export function findLinks(html) {
   // スキップリンクとその遷移先 (#287) には数えない。
   let templateDepth = 0;
   for (const { groups } of html.matchAll(TOKEN)) {
-    if (groups.templateEnd && templateDepth > 0) templateDepth -= 1;
+    const end = groups.end?.toLowerCase();
+    if (end === "template" && templateDepth > 0) templateDepth -= 1;
+    else if (templateDepth === 0 && hiddenDepth > 0 && end === hiddenTag) {
+      hiddenDepth -= 1;
+    }
     const tag = groups.tag?.toLowerCase();
     if (tag === undefined) continue;
     // <template> 要素自体は文書に現れるので、深さを増やす前に判定する。
     const inert = templateDepth > 0;
     if (tag === "template") templateDepth += 1;
     const attrs = parseAttrs(groups.attrs);
+    const inHidden = hiddenDepth > 0;
+    // template の中身は文書に現れないので、hidden の追跡にも数えない。
+    if (!inert && !VOID_TAGS.has(tag)) {
+      if (inHidden) {
+        if (tag === hiddenTag) hiddenDepth += 1;
+      } else if (attrs.has("hidden")) {
+        hiddenTag = tag;
+        hiddenDepth = 1;
+      }
+    }
     const id = attrs.get("id");
     if (id && !inert) ids.add(id);
     if (id && !inert && tag === "main") mainIds.add(id);
@@ -91,7 +115,8 @@ export function findLinks(html) {
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
-      if (!attrs.has("hidden")) usableSkipTargets.push(href);
+      // area は void なので、自身の hidden も併せて見る。
+      if (!inHidden && !attrs.has("hidden")) usableSkipTargets.push(href);
     }
   }
   return {

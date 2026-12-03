@@ -166,6 +166,43 @@ test("hidden 付きの他に有効なスキップリンクがあれば通る", (
   assert.deepEqual(broken, []);
 });
 
+test("hidden な祖先内のスキップリンクだけでは失敗する", (t) => {
+  const main = '<main id="main"></main>';
+  const { broken } = check(
+    t,
+    {
+      "index.html": `<div hidden>${skip("#main")}</div>${main}`,
+      // 同名要素の入れ子や void 要素、template 内の終了タグで抜けない。
+      "privacy/index.html": `<div hidden><div><br></div>${skip("#main")}</div>${main}`,
+      "404.html": `<div hidden><template></div></template>${skip("#main")}</div>${main}`,
+    },
+    skipRequired
+  );
+  const missing = "<main> へのスキップリンク";
+  assert.deepEqual(
+    broken.map(({ source, expected }) => `${source}: ${expected}`).sort(),
+    [
+      `404.html: ${missing}`,
+      `index.html: ${missing}`,
+      `privacy/index.html: ${missing}`,
+    ]
+  );
+});
+
+test("hidden な祖先の外にも有効なスキップリンクがあれば通る", (t) => {
+  const main = '<main id="main"></main>';
+  const { broken } = check(
+    t,
+    {
+      "index.html": `<DIV hidden><div></div>${skip("#main")}</Div>${skip("#main")}${main}`,
+      // void 要素と template 内の hidden は後続を隠さない。
+      "404.html": `<input hidden><template><div hidden></template>${skip("#main")}${main}`,
+    },
+    skipRequired
+  );
+  assert.deepEqual(broken, []);
+});
+
 test("template 内のスキップリンクや main だけでは失敗する", (t) => {
   const main = '<main id="main"></main>';
   const { broken } = check(
