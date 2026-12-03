@@ -93,9 +93,9 @@ function candidates(distDir, pathname) {
   return [path, `${path}.html`, join(path, "index.html")];
 }
 
-// 画像 URL はファイルそのものを指すので、.html や index.html の補完はしない。
-// 戻り値は欠落内容。外部オリジンか実在すれば null。
-function missingImage(distDir, siteOrigin, pageUrl, content) {
+// 画像やサイトマップの URL はファイルそのものを指すので、.html や index.html の
+// 補完はしない。戻り値は欠落内容。外部オリジンか実在すれば null。
+function missingFile(distDir, siteOrigin, pageUrl, content) {
   let url;
   let pathname;
   try {
@@ -112,7 +112,43 @@ function missingImage(distDir, siteOrigin, pageUrl, content) {
   return relative(distDir, path).split(sep).join("/");
 }
 
+// robots.txt の同一オリジンの Sitemap と、sitemap index が参照する XML を検証する
+// (#272)。sitemap index は入れ子にできないので 1 段だけたどる (sitemaps.org)。
+function brokenSitemaps(distDir, siteOrigin) {
+  const robots = join(distDir, "robots.txt");
+  if (!isFile(robots)) return [];
+  const broken = [];
+  const robotsUrl = new URL("/robots.txt", siteOrigin);
+  const declared = readFileSync(robots, "utf8").matchAll(
+    /^[ \t]*sitemap[ \t]*:[ \t]*([^\s#]*)/gim
+  );
+  for (const [, sitemap] of declared) {
+    const expected = missingFile(distDir, siteOrigin, robotsUrl, sitemap);
+    if (expected !== null) {
+      broken.push({ source: "robots.txt", sitemap, expected });
+      continue;
+    }
+    const url = new URL(sitemap, robotsUrl);
+    if (url.origin !== siteOrigin) continue;
+    const source = decodeURIComponent(url.pathname).slice(1);
+    const xml = readFileSync(join(distDir, source), "utf8").replace(
+      /<!--[\s\S]*?-->/g,
+      ""
+    );
+    // urlset の <loc> はページ URL なので照合しない。
+    if (!/<sitemapindex[\s>]/.test(xml)) continue;
+    for (const [, loc] of xml.matchAll(/<loc>\s*([^<]*?)\s*<\/loc>/g)) {
+      const missing = missingFile(distDir, siteOrigin, url, loc);
+      if (missing !== null) {
+        broken.push({ source, sitemap: loc, expected: missing });
+      }
+    }
+  }
+  return broken;
+}
+
 // 戻り値は { count: 検査した HTML 数, broken: [{ source, href, expected }] }。
+// サイトマップの欠落は { source, sitemap, expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコンの欠落は { source, rel, href, expected }、
 // スキップリンク自体の欠落は { source, expected }。
@@ -136,7 +172,7 @@ export function checkInternalLinks(
       broken.push({ source, expected: "<main> へのスキップリンク" });
     }
     for (const ogImage of ogImages) {
-      const expected = missingImage(distDir, siteOrigin, pageUrl, ogImage);
+      const expected = missingFile(distDir, siteOrigin, pageUrl, ogImage);
       if (expected !== null) broken.push({ source, ogImage, expected });
     }
     for (const href of skipTargets) {
@@ -145,7 +181,7 @@ export function checkInternalLinks(
     }
     const resolveFrom = baseUrl(base, pageUrl);
     for (const { rel, href } of icons) {
-      const expected = missingImage(distDir, siteOrigin, resolveFrom, href);
+      const expected = missingFile(distDir, siteOrigin, resolveFrom, href);
       if (expected !== null) broken.push({ source, rel, href, expected });
     }
     for (const href of links) {
@@ -168,6 +204,7 @@ export function checkInternalLinks(
       broken.push({ source, href, expected });
     }
   }
+  broken.push(...brokenSitemaps(distDir, siteOrigin));
   return { count, broken };
 }
 
@@ -177,13 +214,14 @@ function main() {
     console.error("dist/ に HTML がありません。先に build を実行してください");
     process.exit(1);
   }
-  for (const { source, rel, href, ogImage, expected } of broken) {
+  for (const { source, rel, href, ogImage, sitemap, expected } of broken) {
     let ref = `リンク切れ href="${href}"`;
     if (href === undefined) ref = "スキップリンクの不備";
     if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
     if (ogImage !== undefined) {
       ref = `og:image の参照切れ content="${ogImage}"`;
     }
+    if (sitemap !== undefined) ref = `サイトマップの参照切れ "${sitemap}"`;
     console.error(`dist/${source}: ${ref} (欠落: ${expected})`);
   }
   if (broken.length > 0) process.exit(1);
