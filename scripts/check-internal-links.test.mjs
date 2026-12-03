@@ -26,6 +26,7 @@ const ORIGIN = "https://site.example";
 // スキップリンク・スタイルシート・robots.txt を持たない最小の fixture が多いので、
 // 必須化の検査は既定で切る。
 const lenient = {
+  requireRobots: false,
   requireSkipLink: false,
   requireSitemap: false,
   requireStylesheet: false,
@@ -108,6 +109,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
 const skipRequired = {
+  requireRobots: false,
   requireSitemap: false,
   requireStylesheet: false,
   requireOgImage: false,
@@ -296,6 +298,7 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
 
 // og:image の必須化だけを本番と同じ既定値で検査する (#292)。
 const ogRequired = {
+  requireRobots: false,
   requireSkipLink: false,
   requireSitemap: false,
   requireStylesheet: false,
@@ -367,6 +370,7 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
 
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
 const stylesheetRequired = {
+  requireRobots: false,
   requireSkipLink: false,
   requireSitemap: false,
   requireOgImage: false,
@@ -527,6 +531,7 @@ const missingDecl = {
 };
 // 本番 (main) と同じく Sitemap 行を必須にする。
 const sitemapRequired = {
+  requireRobots: false,
   requireSkipLink: false,
   requireStylesheet: false,
   requireOgImage: false,
@@ -543,6 +548,49 @@ test("本番の既定値で揃った成果物は通る", (t) => {
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
   };
   assert.deepEqual(check(t, files, {}), { count: 2, broken: [] });
+});
+
+// robots の meta タグだけを本番と同じ既定値で検査する (#299)。
+const robotsRequired = {
+  requireSkipLink: false,
+  requireSitemap: false,
+  requireStylesheet: false,
+  requireOgImage: false,
+};
+const robotsMeta = (content) => `<meta name="robots" content="${content}">`;
+
+test("404 だけが noindex なら通る (#299)", (t) => {
+  const result = check(
+    t,
+    {
+      "index.html": robotsMeta("index, follow"),
+      "privacy/index.html": `<template>${robotsMeta("noindex")}</template>`,
+      "404.html": robotsMeta("noindex"),
+    },
+    robotsRequired
+  );
+  assert.deepEqual(result, { count: 3, broken: [] });
+});
+
+test("掲載必須ページの noindex と 404 の noindex 欠落は報告する (#299)", (t) => {
+  const { broken } = check(
+    t,
+    {
+      "index.html": robotsMeta("NONE"),
+      "privacy/index.html": `${robotsMeta("follow, NoIndex")}${robotsMeta("all")}`,
+      "404.html": "",
+    },
+    robotsRequired
+  );
+  const forbidden = "noindex のない robots meta タグ";
+  assert.deepEqual(
+    broken.map(({ source, expected }) => `${source}: ${expected}`).sort(),
+    [
+      "404.html: noindex の robots meta タグ",
+      `index.html: ${forbidden}`,
+      `privacy/index.html: ${forbidden}`,
+    ]
+  );
 });
 
 for (const [name, locs, page] of [
