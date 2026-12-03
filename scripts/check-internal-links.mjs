@@ -6,12 +6,15 @@
 // 各ページに <main> へ遷移するスキップリンクがあることも検証する (#271)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
 // 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
+// 同一オリジンの rel=stylesheet の link も同様に検証する (#276)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { htmlFiles, parseAttrs, readSiteOrigin } from "./check-csp-scripts.mjs";
 
+// 参照先ファイルの実在を検証する link の rel。
+const ASSET_RELS = new Set(["icon", "apple-touch-icon", "stylesheet"]);
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 // コメントと、中身がテキスト扱いの要素は読み飛ばす。開始タグは引用符付き属性値ごと
@@ -26,7 +29,7 @@ export function findLinks(html) {
   const ids = new Set();
   const mainIds = new Set();
   const ogImages = [];
-  const icons = [];
+  const assets = [];
   let base;
   for (const { groups } of html.matchAll(TOKEN)) {
     const tag = groups.tag?.toLowerCase();
@@ -40,8 +43,8 @@ export function findLinks(html) {
     }
     if (tag === "link") {
       const rels = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
-      const rel = rels.find((r) => r === "icon" || r === "apple-touch-icon");
-      if (rel) icons.push({ rel, href: attrs.get("href") ?? "" });
+      const rel = rels.find((r) => ASSET_RELS.has(r));
+      if (rel) assets.push({ rel, href: attrs.get("href") ?? "" });
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = attrs.get("href");
@@ -56,7 +59,7 @@ export function findLinks(html) {
       skipTargets.push(href);
     }
   }
-  return { base, links, skipTargets, ids, mainIds, ogImages, icons };
+  return { base, links, skipTargets, ids, mainIds, ogImages, assets };
 }
 
 // ブラウザはフラグメントそのまま、次にパーセント復号した値で id を探す。
@@ -150,7 +153,7 @@ function brokenSitemaps(distDir, siteOrigin) {
 // 戻り値は { count: 検査した HTML 数, broken: [{ source, href, expected }] }。
 // サイトマップの欠落は { source, sitemap, expected }。
 // og:image の欠落は { source, ogImage, expected }、
-// アイコンの欠落は { source, rel, href, expected }、
+// アイコン・スタイルシートの欠落は { source, rel, href, expected }、
 // スキップリンク自体の欠落は { source, expected }。
 export function checkInternalLinks(
   distDir,
@@ -166,7 +169,7 @@ export function checkInternalLinks(
       source.replace(/(^|\/)index\.html$/, "$1"),
       `${siteOrigin}/`
     );
-    const { base, links, skipTargets, ids, mainIds, ogImages, icons } =
+    const { base, links, skipTargets, ids, mainIds, ogImages, assets } =
       findLinks(readFileSync(file, "utf8"));
     if (requireSkipLink && !skipTargets.some((h) => hasTarget(mainIds, h))) {
       broken.push({ source, expected: "<main> へのスキップリンク" });
@@ -180,7 +183,7 @@ export function checkInternalLinks(
       broken.push({ source, href, expected: `id="${href.slice(1)}"` });
     }
     const resolveFrom = baseUrl(base, pageUrl);
-    for (const { rel, href } of icons) {
+    for (const { rel, href } of assets) {
       const expected = missingFile(distDir, siteOrigin, resolveFrom, href);
       if (expected !== null) broken.push({ source, rel, href, expected });
     }

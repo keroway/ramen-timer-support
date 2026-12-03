@@ -190,6 +190,27 @@ for (const [rel, name, present] of [
   });
 }
 
+test("共有 CSS が欠落していれば参照する全ページと欠落先を報告する", (t) => {
+  const href = "/_astro/BaseLayout.abc.css";
+  const page = `<link rel="stylesheet" href="${href}">`;
+  const pages = ["404.html", "index.html", "privacy/index.html"];
+  const files = Object.fromEntries(pages.map((p) => [p, page]));
+  assert.deepEqual(check(t, { ...files, "_astro/BaseLayout.abc.css": "" }), {
+    count: 3,
+    broken: [],
+  });
+  const { broken } = check(t, files);
+  assert.deepEqual(
+    broken.sort((a, b) => a.source.localeCompare(b.source)),
+    pages.map((source) => ({
+      source,
+      rel: "stylesheet",
+      href,
+      expected: "_astro/BaseLayout.abc.css",
+    }))
+  );
+});
+
 const robots = `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap-index.xml\n`;
 const sitemapIndex = `<sitemapindex><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`;
 // urlset の <loc> はページ URL なので、ファイルとしては照合しない。
