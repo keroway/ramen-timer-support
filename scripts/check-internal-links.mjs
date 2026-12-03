@@ -7,6 +7,7 @@
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
 // 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
 // 同一オリジンの rel=stylesheet の link も同様に検証する (#276)。
+// robots.txt と同一オリジンの Sitemap 行があることも検証する (#277)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -117,15 +118,24 @@ function missingFile(distDir, siteOrigin, pageUrl, content) {
 
 // robots.txt の同一オリジンの Sitemap と、sitemap index が参照する XML を検証する
 // (#272)。sitemap index は入れ子にできないので 1 段だけたどる (sitemaps.org)。
-function brokenSitemaps(distDir, siteOrigin) {
+function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
   const robots = join(distDir, "robots.txt");
-  if (!isFile(robots)) return [];
+  const missingDecl = {
+    source: "robots.txt",
+    expected: "同一オリジンの Sitemap 行",
+  };
+  if (!isFile(robots)) return requireSitemap ? [missingDecl] : [];
   const broken = [];
+  let declaresOwn = false;
   const robotsUrl = new URL("/robots.txt", siteOrigin);
   const declared = readFileSync(robots, "utf8").matchAll(
     /^[ \t]*sitemap[ \t]*:[ \t]*([^\s#]*)/gim
   );
   for (const [, sitemap] of declared) {
+    // Sitemap の値は完全な URL で書く (sitemaps.org) ので、相対指定は数えない。
+    if (URL.canParse(sitemap) && new URL(sitemap).origin === siteOrigin) {
+      declaresOwn = true;
+    }
     const expected = missingFile(distDir, siteOrigin, robotsUrl, sitemap);
     if (expected !== null) {
       broken.push({ source: "robots.txt", sitemap, expected });
@@ -147,18 +157,20 @@ function brokenSitemaps(distDir, siteOrigin) {
       }
     }
   }
+  if (requireSitemap && !declaresOwn) broken.push(missingDecl);
   return broken;
 }
 
 // 戻り値は { count: 検査した HTML 数, broken: [{ source, href, expected }] }。
-// サイトマップの欠落は { source, sitemap, expected }。
+// サイトマップの欠落は { source, sitemap, expected }、
+// robots.txt の宣言自体の欠落は { source: "robots.txt", expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
 // スキップリンク自体の欠落は { source, expected }。
 export function checkInternalLinks(
   distDir,
   siteOrigin,
-  { requireSkipLink = true } = {}
+  { requireSkipLink = true, requireSitemap = true } = {}
 ) {
   const broken = [];
   let count = 0;
@@ -207,7 +219,7 @@ export function checkInternalLinks(
       broken.push({ source, href, expected });
     }
   }
-  broken.push(...brokenSitemaps(distDir, siteOrigin));
+  broken.push(...brokenSitemaps(distDir, siteOrigin, requireSitemap));
   return { count, broken };
 }
 
@@ -220,6 +232,7 @@ function main() {
   for (const { source, rel, href, ogImage, sitemap, expected } of broken) {
     let ref = `リンク切れ href="${href}"`;
     if (href === undefined) ref = "スキップリンクの不備";
+    if (source === "robots.txt") ref = "サイトマップ宣言の不備";
     if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
     if (ogImage !== undefined) {
       ref = `og:image の参照切れ content="${ogImage}"`;

@@ -10,8 +10,10 @@ import { checkInternalLinks, findLinks } from "./check-internal-links.mjs";
 
 const ORIGIN = "https://site.example";
 
-// スキップリンクを持たない最小の fixture が多いので、必須化の検査は既定で切る。
-function check(t, files, options = { requireSkipLink: false }) {
+// スキップリンクや robots.txt を持たない最小の fixture が多いので、必須化の検査は
+// 既定で切る。
+const lenient = { requireSkipLink: false, requireSitemap: false };
+function check(t, files, options = lenient) {
   const dist = mkdtempSync(join(tmpdir(), "links-"));
   t.after(() => rmSync(dist, { recursive: true, force: true }));
   for (const [name, body] of Object.entries(files)) {
@@ -86,13 +88,14 @@ test("main の id を改名すると参照元と欠落した id を報告する"
   );
 });
 
-// options に {} を渡すと本番 (main) と同じ既定値で検査する。
+// スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
+const skipRequired = { requireSitemap: false };
 test("全ページに main へのスキップリンクがあれば通る", (t) => {
   const page = `${skip("#main")}<main id="main"></main>`;
   const result = check(
     t,
     { "index.html": page, "privacy/index.html": page, "404.html": page },
-    {}
+    skipRequired
   );
   assert.deepEqual(result, { count: 3, broken: [] });
 });
@@ -102,7 +105,7 @@ test("スキップリンク要素を削除すると参照元を報告する", (t
   const { broken } = check(
     t,
     { "index.html": page, "privacy/index.html": page, "404.html": page },
-    {}
+    skipRequired
   );
   assert.deepEqual(broken.map((b) => b.source).sort(), [
     "404.html",
@@ -113,7 +116,7 @@ test("スキップリンク要素を削除すると参照元を報告する", (t
 
 test("main 以外を指すスキップリンクだけでは通らない", (t) => {
   const page = `${skip("#nav")}<nav id="nav"></nav><main id="main"></main>`;
-  const { broken } = check(t, { "index.html": page }, {});
+  const { broken } = check(t, { "index.html": page }, skipRequired);
   assert.deepEqual(broken, [
     { source: "index.html", expected: "<main> へのスキップリンク" },
   ]);
@@ -256,6 +259,47 @@ test("sitemap index が参照する XML が欠落していれば報告する", (
   ]);
 });
 
+const missingDecl = {
+  source: "robots.txt",
+  expected: "同一オリジンの Sitemap 行",
+};
+// 本番 (main) と同じく Sitemap 行を必須にする。
+const sitemapRequired = { requireSkipLink: false };
+
+test("本番の既定値で揃った成果物は通る", (t) => {
+  const page = `${skip("#main")}<main id="main"></main>`;
+  const files = {
+    "index.html": page,
+    "robots.txt": robots,
+    "sitemap-index.xml": sitemapIndex,
+    "sitemap-0.xml": urlset,
+  };
+  assert.deepEqual(check(t, files, {}), { count: 1, broken: [] });
+});
+
+test("robots.txt ファイルが欠落していれば報告する", (t) => {
+  const { broken } = check(t, { "index.html": "" }, sitemapRequired);
+  assert.deepEqual(broken, [missingDecl]);
+});
+
+for (const [name, line] of [
+  ["Sitemap 行がない", ""],
+  ["コメントアウトされた", `# Sitemap: ${ORIGIN}/sitemap-index.xml`],
+  ["外部オリジンだけの", "Sitemap: https://other.example/sitemap.xml"],
+  ["相対指定の", "Sitemap: /sitemap-index.xml"],
+]) {
+  test(`${name} robots.txt は報告する`, (t) => {
+    const files = {
+      "index.html": "",
+      "robots.txt": `User-agent: *\nAllow: /\n${line}\n`,
+      "sitemap-index.xml": sitemapIndex,
+      "sitemap-0.xml": urlset,
+    };
+    const { broken } = check(t, files, sitemapRequired);
+    assert.deepEqual(broken, [missingDecl]);
+  });
+}
+
 test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {
   // "/..%2F<dist 名>-x" は dist の外 (兄弟) を指す。そこに実ファイルがあっても不可。
   const dist = mkdtempSync(join(tmpdir(), "links-"));
@@ -267,9 +311,7 @@ test("dist 外を指すパスと NUL を含むパスはリンク切れにする"
   writeFileSync(outside, "");
   const escaping = `/..%2F${basename(outside)}`;
   writeFileSync(join(dist, "index.html"), links(escaping, "/%00"));
-  const { broken } = checkInternalLinks(dist, ORIGIN, {
-    requireSkipLink: false,
-  });
+  const { broken } = checkInternalLinks(dist, ORIGIN, lenient);
   assert.deepEqual(
     broken.map((b) => b.href),
     [escaping, "/%00"]
