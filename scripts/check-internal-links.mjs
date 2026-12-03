@@ -3,6 +3,7 @@
 // 指すことをオフラインで検証する (#263)。外部オリジン・mailto: 等は対象外で、
 // クエリの中身は検証しない。フラグメントはスキップリンク (class="skip-link" の
 // href="#...") だけ、同じページに対応する id があることを検証する (#265)。
+// 各ページに <main> へ遷移するスキップリンクがあることも検証する (#271)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
 // 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
 
@@ -23,6 +24,7 @@ export function findLinks(html) {
   const links = [];
   const skipTargets = [];
   const ids = new Set();
+  const mainIds = new Set();
   const ogImages = [];
   const icons = [];
   let base;
@@ -32,6 +34,7 @@ export function findLinks(html) {
     const attrs = parseAttrs(groups.attrs);
     const id = attrs.get("id");
     if (id) ids.add(id);
+    if (id && tag === "main") mainIds.add(id);
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
     }
@@ -53,7 +56,7 @@ export function findLinks(html) {
       skipTargets.push(href);
     }
   }
-  return { base, links, skipTargets, ids, ogImages, icons };
+  return { base, links, skipTargets, ids, mainIds, ogImages, icons };
 }
 
 // ブラウザはフラグメントそのまま、次にパーセント復号した値で id を探す。
@@ -111,8 +114,13 @@ function missingImage(distDir, siteOrigin, pageUrl, content) {
 
 // 戻り値は { count: 検査した HTML 数, broken: [{ source, href, expected }] }。
 // og:image の欠落は { source, ogImage, expected }、
-// アイコンの欠落は { source, rel, href, expected }。
-export function checkInternalLinks(distDir, siteOrigin) {
+// アイコンの欠落は { source, rel, href, expected }、
+// スキップリンク自体の欠落は { source, expected }。
+export function checkInternalLinks(
+  distDir,
+  siteOrigin,
+  { requireSkipLink = true } = {}
+) {
   const broken = [];
   let count = 0;
   for (const file of htmlFiles(distDir)) {
@@ -122,9 +130,11 @@ export function checkInternalLinks(distDir, siteOrigin) {
       source.replace(/(^|\/)index\.html$/, "$1"),
       `${siteOrigin}/`
     );
-    const { base, links, skipTargets, ids, ogImages, icons } = findLinks(
-      readFileSync(file, "utf8")
-    );
+    const { base, links, skipTargets, ids, mainIds, ogImages, icons } =
+      findLinks(readFileSync(file, "utf8"));
+    if (requireSkipLink && !skipTargets.some((h) => hasTarget(mainIds, h))) {
+      broken.push({ source, expected: "<main> へのスキップリンク" });
+    }
     for (const ogImage of ogImages) {
       const expected = missingImage(distDir, siteOrigin, pageUrl, ogImage);
       if (expected !== null) broken.push({ source, ogImage, expected });
@@ -169,6 +179,7 @@ function main() {
   }
   for (const { source, rel, href, ogImage, expected } of broken) {
     let ref = `リンク切れ href="${href}"`;
+    if (href === undefined) ref = "スキップリンクの不備";
     if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
     if (ogImage !== undefined) {
       ref = `og:image の参照切れ content="${ogImage}"`;

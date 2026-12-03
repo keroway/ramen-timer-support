@@ -10,14 +10,15 @@ import { checkInternalLinks, findLinks } from "./check-internal-links.mjs";
 
 const ORIGIN = "https://site.example";
 
-function check(t, files) {
+// スキップリンクを持たない最小の fixture が多いので、必須化の検査は既定で切る。
+function check(t, files, options = { requireSkipLink: false }) {
   const dist = mkdtempSync(join(tmpdir(), "links-"));
   t.after(() => rmSync(dist, { recursive: true, force: true }));
   for (const [name, body] of Object.entries(files)) {
     mkdirSync(dirname(join(dist, name)), { recursive: true });
     writeFileSync(join(dist, name), body);
   }
-  return checkInternalLinks(dist, ORIGIN);
+  return checkInternalLinks(dist, ORIGIN, options);
 }
 
 const links = (...hrefs) => hrefs.map((h) => `<a href="${h}">x</a>`).join("");
@@ -83,6 +84,39 @@ test("main の id を改名すると参照元と欠落した id を報告する"
       expected: 'id="main"',
     }))
   );
+});
+
+// options に {} を渡すと本番 (main) と同じ既定値で検査する。
+test("全ページに main へのスキップリンクがあれば通る", (t) => {
+  const page = `${skip("#main")}<main id="main"></main>`;
+  const result = check(
+    t,
+    { "index.html": page, "privacy/index.html": page, "404.html": page },
+    {}
+  );
+  assert.deepEqual(result, { count: 3, broken: [] });
+});
+
+test("スキップリンク要素を削除すると参照元を報告する", (t) => {
+  const page = '<main id="main"></main>';
+  const { broken } = check(
+    t,
+    { "index.html": page, "privacy/index.html": page, "404.html": page },
+    {}
+  );
+  assert.deepEqual(broken.map((b) => b.source).sort(), [
+    "404.html",
+    "index.html",
+    "privacy/index.html",
+  ]);
+});
+
+test("main 以外を指すスキップリンクだけでは通らない", (t) => {
+  const page = `${skip("#nav")}<nav id="nav"></nav><main id="main"></main>`;
+  const { broken } = check(t, { "index.html": page }, {});
+  assert.deepEqual(broken, [
+    { source: "index.html", expected: "<main> へのスキップリンク" },
+  ]);
 });
 
 test("コメント・script・属性値の中のリンクは拾わない", () => {
@@ -167,7 +201,9 @@ test("dist 外を指すパスと NUL を含むパスはリンク切れにする"
   writeFileSync(outside, "");
   const escaping = `/..%2F${basename(outside)}`;
   writeFileSync(join(dist, "index.html"), links(escaping, "/%00"));
-  const { broken } = checkInternalLinks(dist, ORIGIN);
+  const { broken } = checkInternalLinks(dist, ORIGIN, {
+    requireSkipLink: false,
+  });
   assert.deepEqual(
     broken.map((b) => b.href),
     [escaping, "/%00"]
