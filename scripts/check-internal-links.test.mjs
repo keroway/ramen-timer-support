@@ -29,6 +29,7 @@ const lenient = {
   requireSkipLink: false,
   requireSitemap: false,
   requireStylesheet: false,
+  requireOgImage: false,
 };
 function check(t, files, options = lenient) {
   const dist = mkdtempSync(join(tmpdir(), "links-"));
@@ -106,7 +107,11 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 });
 
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
-const skipRequired = { requireSitemap: false, requireStylesheet: false };
+const skipRequired = {
+  requireSitemap: false,
+  requireStylesheet: false,
+  requireOgImage: false,
+};
 test("全ページに main へのスキップリンクがあれば通る", (t) => {
   const page = `${skip("#main")}<main id="main"></main>`;
   const result = check(
@@ -230,6 +235,31 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
   );
 });
 
+// og:image の必須化だけを本番と同じ既定値で検査する (#292)。
+const ogRequired = {
+  requireSkipLink: false,
+  requireSitemap: false,
+  requireStylesheet: false,
+};
+
+for (const [name, page] of [
+  ["タグを削除した", ""],
+  [
+    "template 内にしかタグがない",
+    `<template>${og(`${ORIGIN}/og-image.png`)}</template>`,
+  ],
+]) {
+  test(`画像が残っていても${name}ページは名前を報告する`, (t) => {
+    const pages = ["404.html", "index.html", "privacy/index.html"];
+    const files = Object.fromEntries(pages.map((p) => [p, page]));
+    const { broken } = check(t, { ...files, "og-image.png": "" }, ogRequired);
+    assert.deepEqual(
+      broken.sort((a, b) => a.source.localeCompare(b.source)),
+      pages.map((source) => ({ source, expected: "og:image の meta タグ" }))
+    );
+  });
+}
+
 const icon = (rel, href) => `<link rel="${rel}" href="${href}">`;
 const bothIcons = `${icon("icon", "/favicon.svg")}${icon("apple-touch-icon", "/apple-touch-icon.png")}`;
 
@@ -277,7 +307,11 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
 });
 
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
-const stylesheetRequired = { requireSkipLink: false, requireSitemap: false };
+const stylesheetRequired = {
+  requireSkipLink: false,
+  requireSitemap: false,
+  requireOgImage: false,
+};
 const pageNames = ["404.html", "index.html", "privacy/index.html"];
 
 for (const [name, page] of [
@@ -403,10 +437,14 @@ const missingDecl = {
   expected: "同一オリジンの Sitemap 行",
 };
 // 本番 (main) と同じく Sitemap 行を必須にする。
-const sitemapRequired = { requireSkipLink: false, requireStylesheet: false };
+const sitemapRequired = {
+  requireSkipLink: false,
+  requireStylesheet: false,
+  requireOgImage: false,
+};
 
 test("本番の既定値で揃った成果物は通る", (t) => {
-  const page = `<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>`;
+  const page = `${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>`;
   const files = {
     "a.css": "",
     "index.html": page,

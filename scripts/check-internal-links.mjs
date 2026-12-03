@@ -12,6 +12,7 @@
 // サイトマップは XML として読み、urlset の同一オリジンの <loc> が dist/ のページを
 // 指すことを検証する (#283)。
 // サイトマップ群に / と /privacy/ が掲載されていることも検証する (#286)。
+// 各ページに og:image の meta タグがあることも検証する (#292)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -38,6 +39,7 @@ export function findLinks(html) {
   const ids = new Set();
   const mainIds = new Set();
   const ogImages = [];
+  let hasOgImage = false;
   const assets = [];
   let base;
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
@@ -56,6 +58,7 @@ export function findLinks(html) {
     if (id && !inert && tag === "main") mainIds.add(id);
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
+      if (!inert) hasOgImage = true;
     }
     if (tag === "link") {
       const rels = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
@@ -87,6 +90,7 @@ export function findLinks(html) {
     ids,
     mainIds,
     ogImages,
+    hasOgImage,
     assets,
   };
 }
@@ -316,7 +320,8 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
 // XML として読めないサイトマップは { source, expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
-// スキップリンクやスタイルシートの link 自体の欠落は { source, expected }。
+// スキップリンク・スタイルシートの link・og:image の meta 自体の欠落は
+// { source, expected }。
 export function checkInternalLinks(
   distDir,
   siteOrigin,
@@ -324,6 +329,7 @@ export function checkInternalLinks(
     requireSkipLink = true,
     requireSitemap = true,
     requireStylesheet = true,
+    requireOgImage = true,
   } = {}
 ) {
   const broken = [];
@@ -343,6 +349,7 @@ export function checkInternalLinks(
       ids,
       mainIds,
       ogImages,
+      hasOgImage,
       assets,
     } = findLinks(readFileSync(file, "utf8"));
     if (
@@ -350,6 +357,9 @@ export function checkInternalLinks(
       !usableSkipTargets.some((h) => hasTarget(mainIds, h))
     ) {
       broken.push({ source, expected: "<main> へのスキップリンク" });
+    }
+    if (requireOgImage && !hasOgImage) {
+      broken.push({ source, expected: "og:image の meta タグ" });
     }
     for (const ogImage of ogImages) {
       const expected = missingFile(distDir, siteOrigin, pageUrl, ogImage);
