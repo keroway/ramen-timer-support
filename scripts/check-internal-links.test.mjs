@@ -10,9 +10,13 @@ import { checkInternalLinks, findLinks } from "./check-internal-links.mjs";
 
 const ORIGIN = "https://site.example";
 
-// スキップリンクや robots.txt を持たない最小の fixture が多いので、必須化の検査は
-// 既定で切る。
-const lenient = { requireSkipLink: false, requireSitemap: false };
+// スキップリンク・スタイルシート・robots.txt を持たない最小の fixture が多いので、
+// 必須化の検査は既定で切る。
+const lenient = {
+  requireSkipLink: false,
+  requireSitemap: false,
+  requireStylesheet: false,
+};
 function check(t, files, options = lenient) {
   const dist = mkdtempSync(join(tmpdir(), "links-"));
   t.after(() => rmSync(dist, { recursive: true, force: true }));
@@ -89,7 +93,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 });
 
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
-const skipRequired = { requireSitemap: false };
+const skipRequired = { requireSitemap: false, requireStylesheet: false };
 test("全ページに main へのスキップリンクがあれば通る", (t) => {
   const page = `${skip("#main")}<main id="main"></main>`;
   const result = check(
@@ -236,6 +240,81 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
   );
 });
 
+// スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
+const stylesheetRequired = { requireSkipLink: false, requireSitemap: false };
+const pageNames = ["404.html", "index.html", "privacy/index.html"];
+
+for (const [name, page] of [
+  ["link を削除した", ""],
+  [
+    "外部オリジンと data: の link しかない",
+    '<link rel="stylesheet" href="https://other.example/a.css"><link rel="stylesheet" href="data:text/css,">',
+  ],
+]) {
+  test(`CSS が残っていても ${name}全ページは失敗する`, (t) => {
+    const files = Object.fromEntries(pageNames.map((p) => [p, page]));
+    const { broken } = check(
+      t,
+      { ...files, "_astro/BaseLayout.abc.css": "" },
+      stylesheetRequired
+    );
+    assert.deepEqual(
+      broken.sort((a, b) => a.source.localeCompare(b.source)),
+      pageNames.map((source) => ({
+        source,
+        expected: "同一オリジンのスタイルシート",
+      }))
+    );
+  });
+}
+
+test("link があり CSS だけがなければ参照切れだけを報告する", (t) => {
+  const href = "/_astro/BaseLayout.abc.css";
+  const { broken } = check(
+    t,
+    { "index.html": `<link rel="stylesheet" href="${href}">` },
+    stylesheetRequired
+  );
+  assert.deepEqual(broken, [
+    {
+      source: "index.html",
+      rel: "stylesheet",
+      href,
+      expected: "_astro/BaseLayout.abc.css",
+    },
+  ]);
+});
+
+test("template 内の link だけでは失敗し、template の後の link は数える", (t) => {
+  const link = '<link rel="stylesheet" href="/a.css">';
+  const inert = `<template><template></template>${link}</template>`;
+  const { broken } = check(
+    t,
+    {
+      "404.html": inert,
+      "index.html": `${inert}${link}`,
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(broken, [
+    { source: "404.html", expected: "同一オリジンのスタイルシート" },
+  ]);
+});
+
+test("rel のトークン順によらず stylesheet を認識する", (t) => {
+  const result = check(
+    t,
+    {
+      "404.html": '<link rel="icon stylesheet" href="/a.css">',
+      "index.html": '<link rel="stylesheet icon" href="/a.css">',
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(result, { count: 2, broken: [] });
+});
+
 const robots = `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap-index.xml\n`;
 const sitemapIndex = `<sitemapindex><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`;
 // urlset の <loc> はページ URL なので、ファイルとしては照合しない。
@@ -286,11 +365,12 @@ const missingDecl = {
   expected: "同一オリジンの Sitemap 行",
 };
 // 本番 (main) と同じく Sitemap 行を必須にする。
-const sitemapRequired = { requireSkipLink: false };
+const sitemapRequired = { requireSkipLink: false, requireStylesheet: false };
 
 test("本番の既定値で揃った成果物は通る", (t) => {
-  const page = `${skip("#main")}<main id="main"></main>`;
+  const page = `<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>`;
   const files = {
+    "a.css": "",
     "index.html": page,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
