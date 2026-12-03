@@ -23,6 +23,12 @@ import { htmlFiles, parseAttrs, readSiteOrigin } from "./check-csp-scripts.mjs";
 const ASSET_RELS = new Set(["icon", "apple-touch-icon", "stylesheet"]);
 // サイトマップへの掲載が必須のページ (404 は対象外)。
 const REQUIRED_PAGES = ["/", "/privacy/"];
+// robots の meta タグの期待値 (true は noindex 必須、false は noindex 禁止)。
+const NOINDEX_PAGES = new Map([
+  ["index.html", false],
+  ["privacy/index.html", false],
+  ["404.html", true],
+]);
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 // コメントと、中身がテキスト扱いの要素は読み飛ばす。開始タグは引用符付き属性値ごと
@@ -60,6 +66,7 @@ export function findLinks(html) {
   const mainIds = new Set();
   const ogImages = [];
   let hasOgImage = false;
+  let noindex = false;
   const assets = [];
   let base;
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
@@ -98,6 +105,15 @@ export function findLinks(html) {
       ogImages.push(attrs.get("content") ?? "");
       if (!inert) hasOgImage = true;
     }
+    // none は noindex, nofollow と同じ意味。
+    if (
+      !inert &&
+      tag === "meta" &&
+      attrs.get("name")?.toLowerCase() === "robots"
+    ) {
+      const rules = (attrs.get("content") ?? "").toLowerCase().split(",");
+      noindex ||= rules.some((r) => ["noindex", "none"].includes(r.trim()));
+    }
     if (tag === "link") {
       const rels = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
       // rel は順序のないトークン集合なので、stylesheet を含めばそれを優先する。
@@ -132,6 +148,7 @@ export function findLinks(html) {
     mainIds,
     ogImages,
     hasOgImage,
+    noindex,
     assets,
   };
 }
@@ -371,6 +388,7 @@ export function checkInternalLinks(
     requireSitemap = true,
     requireStylesheet = true,
     requireOgImage = true,
+    requireRobots = true,
   } = {}
 ) {
   const broken = [];
@@ -391,6 +409,7 @@ export function checkInternalLinks(
       mainIds,
       ogImages,
       hasOgImage,
+      noindex,
       assets,
     } = findLinks(readFileSync(file, "utf8"));
     if (
@@ -401,6 +420,17 @@ export function checkInternalLinks(
     }
     if (requireOgImage && !hasOgImage) {
       broken.push({ source, expected: "og:image の meta タグ" });
+    }
+    const wantsNoindex = NOINDEX_PAGES.get(source);
+    if (
+      requireRobots &&
+      wantsNoindex !== undefined &&
+      wantsNoindex !== noindex
+    ) {
+      const expected = wantsNoindex
+        ? "noindex の robots meta タグ"
+        : "noindex のない robots meta タグ";
+      broken.push({ source, expected });
     }
     for (const ogImage of ogImages) {
       const expected = missingFile(distDir, siteOrigin, pageUrl, ogImage);
