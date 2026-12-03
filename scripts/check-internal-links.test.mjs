@@ -464,6 +464,33 @@ test("印刷専用の stylesheet しかないページは失敗する", (t) => {
   ]);
 });
 
+test("media が not all の stylesheet しかないページは失敗する", (t) => {
+  const medias = ["not all", " NOT ALL ", "not all, print"];
+  const files = Object.fromEntries(
+    medias.map((media, i) => [`${i}.html`, cssWithMedia(media)])
+  );
+  const { broken } = check(t, { ...files, "a.css": "" }, stylesheetRequired);
+  assert.deepEqual(broken.map(({ source }) => source).sort(), [
+    "0.html",
+    "1.html",
+    "2.html",
+  ]);
+});
+
+test("画面に適用できる候補があれば not all を併設しても通る", (t) => {
+  const result = check(
+    t,
+    {
+      "404.html": `<link rel="stylesheet" href="/a.css">${cssWithMedia("not all")}`,
+      "index.html": cssWithMedia("not all, screen"),
+      "privacy/index.html": cssWithMedia("not all and (color)"),
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(result, { count: 3, broken: [] });
+});
+
 test("画面用の stylesheet があれば印刷用を併設しても通る", (t) => {
   const result = check(
     t,

@@ -41,13 +41,14 @@ const VOID_TAGS = new Set(
   "area base br col embed hr img input link meta source track wbr".split(" ")
 );
 
-// media の全クエリが印刷向けなら、画面にはスタイルが適用されない (#293)。
-function isPrintOnly(media) {
+// media の全クエリが印刷向けか not all なら、画面にはスタイルが適用されない
+// (#293, #300)。
+function neverMatchesScreen(media) {
   if (!media?.trim()) return false;
   return media
     .split(",")
     .every((q) =>
-      /^\s*((only\s+)?print(\s+and\b.*)?|not\s+screen)\s*$/is.test(q)
+      /^\s*((only\s+)?print(\s+and\b.*)?|not\s+(screen|all))\s*$/is.test(q)
     );
 }
 
@@ -120,9 +121,9 @@ export function findLinks(html) {
       const rel = rels.includes("stylesheet")
         ? "stylesheet"
         : rels.find((r) => ASSET_RELS.has(r));
-      const printOnly = isPrintOnly(attrs.get("media"));
+      const offScreen = neverMatchesScreen(attrs.get("media"));
       const href = attrs.get("href") ?? "";
-      if (rel) assets.push({ rel, href, inert, printOnly });
+      if (rel) assets.push({ rel, href, inert, offScreen });
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = attrs.get("href");
@@ -443,9 +444,9 @@ export function checkInternalLinks(
     const resolveFrom = baseUrl(base, pageUrl);
     // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
     const hasOwnStylesheet = assets.some(
-      ({ rel, href, inert, printOnly }) =>
+      ({ rel, href, inert, offScreen }) =>
         !inert &&
-        !printOnly &&
+        !offScreen &&
         rel === "stylesheet" &&
         URL.canParse(href, resolveFrom) &&
         new URL(href, resolveFrom).origin === siteOrigin
