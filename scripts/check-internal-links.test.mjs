@@ -644,7 +644,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   const files = {
     "a.css": "",
     "404.html": `${page}<meta name="robots" content="noindex">`,
-    "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:a@example.invalid")}`,
+    "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com")}`,
     "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
@@ -830,8 +830,8 @@ const contactRequired = {
 };
 
 for (const href of [
-  "mailto:a@example.invalid",
-  "MAILTO:a%40example.invalid?subject=x",
+  "mailto:app@keroway.com",
+  "MAILTO:app%40KEROWAY.com?subject=x",
 ]) {
   test(`トップに ${href} のリンクがあれば通る (#306)`, (t) => {
     const result = check(t, { "index.html": links(href) }, contactRequired);
@@ -839,18 +839,22 @@ for (const href of [
   });
 }
 
-const mail = links("mailto:a@example.invalid");
+const mail = links("mailto:app@keroway.com");
 for (const [name, page] of [
   ["問い合わせカードを削除した", links("/")],
   ["宛先が空の", links("mailto:", "mailto:?subject=x")],
   ["宛先がアドレスでない", links("mailto:app", "mailto:a@b")],
+  ["宛先が別アドレス (#310) の", links("mailto:app@example.invalid")],
   ["template 内にしかリンクがない", `<template>${mail}</template>`],
   ["hidden 内にしかリンクがない", `<div hidden>${mail}</div>`],
 ]) {
   test(`${name}トップは失敗する (#306)`, (t) => {
     const files = { "index.html": page, "privacy/index.html": mail };
     assert.deepEqual(check(t, files, contactRequired).broken, [
-      { source: "index.html", expected: "mailto: の問い合わせリンク" },
+      {
+        source: "index.html",
+        expected: "mailto:app@keroway.com の問い合わせリンク",
+      },
     ]);
   });
 }
