@@ -469,4 +469,5 @@ function main() {
   console.log(`CSP script-src 検査: ${count} ファイル OK`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+// argv[1] との文字列比較は、シンボリックリンク経由の起動で無検査の成功になる (#288)。
+if (import.meta.main) main();

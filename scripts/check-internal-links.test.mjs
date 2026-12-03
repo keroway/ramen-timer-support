@@ -7,6 +7,19 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { checkInternalLinks, findLinks } from "./check-internal-links.mjs";
+import { runViaBothPaths } from "./entrypoint-fixture.mjs";
+
+test("実パスでもシンボリックリンク経由でも同じリンク切れを報告する (#288)", (t) => {
+  const results = runViaBothPaths(
+    t,
+    "check-internal-links.mjs",
+    '<a href="/privcay/">x</a>'
+  );
+  for (const { status, stderr } of results) {
+    assert.equal(status, 1);
+    assert.match(stderr, /\/privcay\//);
+  }
+});
 
 const ORIGIN = "https://site.example";
 
