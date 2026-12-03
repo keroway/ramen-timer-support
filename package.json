@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=26"
   },
-  "packageManager": "pnpm@11.29.0",
+  "packageManager": "pnpm@12.25.1",
   "scripts": {
     "postinstall": "lefthook install",
     "dev": "astro dev",
