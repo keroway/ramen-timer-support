@@ -13,6 +13,7 @@
 // 指すことを検証する (#283)。
 // サイトマップ群に / と /privacy/ が掲載されていることも検証する (#286)。
 // 各ページに og:image の meta タグがあることも検証する (#292)。
+// カスタム 404 ページ (404.html) があることも検証する (#304)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -377,6 +378,7 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
 // サイトマップの欠落は { source, sitemap, expected }、
 // robots.txt の宣言自体の欠落は { source: "robots.txt", expected }。
 // XML として読めないサイトマップは { source, expected }。
+// 404.html ファイル自体の欠落も { source, expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
 // スキップリンク・スタイルシートの link・og:image の meta 自体の欠落は
@@ -390,6 +392,7 @@ export function checkInternalLinks(
     requireStylesheet = true,
     requireOgImage = true,
     requireRobots = true,
+    requireNotFoundPage = true,
   } = {}
 ) {
   const broken = [];
@@ -462,6 +465,10 @@ export function checkInternalLinks(
       const expected = missingPage(distDir, siteOrigin, resolveFrom, href);
       if (expected !== null) broken.push({ source, href, expected });
     }
+  }
+  // 列挙できた HTML の検査だけでは、ページごと消えたことに気づけない (#304)。
+  if (requireNotFoundPage && !isFile(join(distDir, "404.html"))) {
+    broken.push({ source: "404.html", expected: "404.html ファイル" });
   }
   broken.push(...brokenSitemaps(distDir, siteOrigin, requireSitemap));
   return { count, broken };

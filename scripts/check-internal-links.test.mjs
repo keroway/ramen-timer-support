@@ -26,6 +26,7 @@ const ORIGIN = "https://site.example";
 // スキップリンク・スタイルシート・robots.txt を持たない最小の fixture が多いので、
 // 必須化の検査は既定で切る。
 const lenient = {
+  requireNotFoundPage: false,
   requireRobots: false,
   requireSkipLink: false,
   requireSitemap: false,
@@ -109,6 +110,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
 const skipRequired = {
+  requireNotFoundPage: false,
   requireRobots: false,
   requireSitemap: false,
   requireStylesheet: false,
@@ -298,6 +300,7 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
 
 // og:image の必須化だけを本番と同じ既定値で検査する (#292)。
 const ogRequired = {
+  requireNotFoundPage: false,
   requireRobots: false,
   requireSkipLink: false,
   requireSitemap: false,
@@ -370,6 +373,7 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
 
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
 const stylesheetRequired = {
+  requireNotFoundPage: false,
   requireRobots: false,
   requireSkipLink: false,
   requireSitemap: false,
@@ -558,6 +562,7 @@ const missingDecl = {
 };
 // 本番 (main) と同じく Sitemap 行を必須にする。
 const sitemapRequired = {
+  requireNotFoundPage: false,
   requireRobots: false,
   requireSkipLink: false,
   requireStylesheet: false,
@@ -568,17 +573,26 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   const page = `${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>`;
   const files = {
     "a.css": "",
+    "404.html": `${page}<meta name="robots" content="noindex">`,
     "index.html": page,
     "privacy/index.html": page,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
   };
-  assert.deepEqual(check(t, files, {}), { count: 2, broken: [] });
+  assert.deepEqual(check(t, files, {}), { count: 3, broken: [] });
+
+  // 404.html だけが消えた成果物は、ファイル名を挙げて失敗する (#304)。
+  const { "404.html": _, ...without404 } = files;
+  assert.deepEqual(check(t, without404, {}), {
+    count: 2,
+    broken: [{ source: "404.html", expected: "404.html ファイル" }],
+  });
 });
 
 // robots の meta タグだけを本番と同じ既定値で検査する (#299)。
 const robotsRequired = {
+  requireNotFoundPage: false,
   requireSkipLink: false,
   requireSitemap: false,
   requireStylesheet: false,
