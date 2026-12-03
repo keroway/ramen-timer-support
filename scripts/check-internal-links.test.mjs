@@ -26,6 +26,7 @@ const ORIGIN = "https://site.example";
 // スキップリンク・スタイルシート・robots.txt を持たない最小の fixture が多いので、
 // 必須化の検査は既定で切る。
 const lenient = {
+  requirePrivacyLink: false,
   requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
@@ -113,6 +114,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
 const skipRequired = {
+  requirePrivacyLink: false,
   requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
@@ -306,6 +308,7 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
 
 // og:image の必須化だけを本番と同じ既定値で検査する (#292)。
 const ogRequired = {
+  requirePrivacyLink: false,
   requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
@@ -382,6 +385,7 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
 
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
 const stylesheetRequired = {
+  requirePrivacyLink: false,
   requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
@@ -574,6 +578,7 @@ const missingDecl = {
 };
 // 本番 (main) と同じく Sitemap 行を必須にする。
 const sitemapRequired = {
+  requirePrivacyLink: false,
   requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
@@ -590,6 +595,7 @@ const selfUrl = (url) => `${canonical(url)}${ogUrl(url)}`;
 
 // canonical と og:url だけを本番と同じ既定値で検査する (#305)。
 const canonicalRequired = {
+  requirePrivacyLink: false,
   requireLangSections: false,
   requireContactLink: false,
   requireNotFoundPage: false,
@@ -653,7 +659,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   const files = {
     "a.css": "",
     "404.html": `${page}<meta name="robots" content="noindex">`,
-    "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com")}`,
+    "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
     "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${langSection("ja")}${langSection("en")}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
@@ -671,6 +677,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
 
 // robots の meta タグだけを本番と同じ既定値で検査する (#299)。
 const robotsRequired = {
+  requirePrivacyLink: false,
   requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
@@ -830,6 +837,7 @@ test("robots.txt が直接案内する XML でないサイトマップは報告�
 
 // 問い合わせリンクだけを本番と同じ既定値で検査する (#306)。
 const contactRequired = {
+  requirePrivacyLink: false,
   requireLangSections: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -872,6 +880,7 @@ for (const [name, page] of [
 
 // 言語セクションだけを本番と同じ既定値で検査する (#311)。
 const langRequired = {
+  requirePrivacyLink: false,
   requireCanonical: false,
   requireContactLink: false,
   requireNotFoundPage: false,
@@ -913,6 +922,40 @@ for (const [lang, other] of [
       ]);
     });
   }
+}
+
+// プライバシーポリシーへの導線だけを本番と同じ既定値で検査する (#312)。
+const privacyRequired = { ...contactRequired, requirePrivacyLink: true };
+privacyRequired.requireContactLink = false;
+
+for (const href of [
+  "/privacy",
+  "/privacy/",
+  "privacy#top",
+  `${ORIGIN}/privacy/`,
+]) {
+  test(`トップに ${href} のリンクがあれば通る (#312)`, (t) => {
+    const files = { "index.html": links(href), "privacy/index.html": "" };
+    assert.deepEqual(check(t, files, privacyRequired).broken, []);
+  });
+}
+
+const toPrivacy = links("/privacy");
+for (const [name, page] of [
+  ["全リンクがトップに戻る", links("/", "/", "/")],
+  [
+    "外部オリジンの /privacy/ しかない",
+    links("https://other.example/privacy/"),
+  ],
+  ["template 内にしかリンクがない", `<template>${toPrivacy}</template>`],
+  ["hidden 内にしかリンクがない", `<div hidden>${toPrivacy}</div>`],
+]) {
+  test(`${name}トップは失敗する (#312)`, (t) => {
+    const files = { "index.html": page, "privacy/index.html": toPrivacy };
+    assert.deepEqual(check(t, files, privacyRequired).broken, [
+      { source: "index.html", expected: "/privacy/ へのリンク" },
+    ]);
+  });
 }
 
 test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {

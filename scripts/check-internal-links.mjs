@@ -18,6 +18,7 @@
 // 指すことも検証する (#305)。
 // トップに公式窓口宛ての mailto: 問い合わせリンクがあることも検証する (#306, #310)。
 // プライバシーポリシーに本文を持つ日英両方の言語セクションがあることも検証する (#311)。
+// トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -81,9 +82,18 @@ function isContactMailto(href) {
   }
 }
 
+// 同一オリジンのプライバシーポリシーへ遷移するリンクか (#312)。
+function isPrivacyLink(siteOrigin, baseHref, href) {
+  if (!URL.canParse(href, baseHref)) return false;
+  const { origin, pathname } = new URL(href, baseHref);
+  return origin === siteOrigin && /^\/privacy\/?$/.test(pathname);
+}
+
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
+  // links のうち template の中身でも hidden でもないもの (#312)。
+  const usableLinks = [];
   // template の中身でも hidden でもない公式窓口宛てのリンクがあるか (#306)。
   let hasContactLink = false;
   const skipTargets = [];
@@ -201,8 +211,9 @@ export function findLinks(html) {
       continue;
     }
     links.push(href);
-    if (!inert && !inHidden && !attrs.has("hidden") && isContactMailto(href)) {
-      hasContactLink = true;
+    if (!inert && !inHidden && !attrs.has("hidden")) {
+      usableLinks.push(href);
+      hasContactLink ||= isContactMailto(href);
     }
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
@@ -214,6 +225,7 @@ export function findLinks(html) {
   return {
     base,
     links,
+    usableLinks,
     skipTargets,
     usableSkipTargets,
     ids,
@@ -470,6 +482,7 @@ export function checkInternalLinks(
     requireCanonical = true,
     requireContactLink = true,
     requireLangSections = true,
+    requirePrivacyLink = true,
   } = {}
 ) {
   const broken = [];
@@ -484,6 +497,7 @@ export function checkInternalLinks(
     const {
       base,
       links,
+      usableLinks,
       skipTargets,
       usableSkipTargets,
       ids,
@@ -552,6 +566,13 @@ export function checkInternalLinks(
       broken.push({ source, href, expected: `id="${href.slice(1)}"` });
     }
     const resolveFrom = baseUrl(base, pageUrl);
+    if (
+      requirePrivacyLink &&
+      source === "index.html" &&
+      !usableLinks.some((h) => isPrivacyLink(siteOrigin, resolveFrom, h))
+    ) {
+      broken.push({ source, expected: "/privacy/ へのリンク" });
+    }
     // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
     const hasOwnStylesheet = assets.some(
       ({ rel, href, inert, offScreen }) =>
