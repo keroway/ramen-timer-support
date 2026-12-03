@@ -190,6 +190,51 @@ for (const [rel, name, present] of [
   });
 }
 
+const robots = `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap-index.xml\n`;
+const sitemapIndex = `<sitemapindex><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`;
+// urlset の <loc> はページ URL なので、ファイルとしては照合しない。
+const urlset = `<urlset><url><loc>${ORIGIN}/privacy/</loc></url></urlset>`;
+
+test("サイトマップが揃っていて外部オリジンの宣言があっても通る", (t) => {
+  const result = check(t, {
+    "index.html": "",
+    "robots.txt": `${robots}Sitemap: https://other.example/missing.xml\n`,
+    "sitemap-index.xml": sitemapIndex,
+    "sitemap-0.xml": urlset,
+  });
+  assert.deepEqual(result, { count: 1, broken: [] });
+});
+
+test("robots.txt が案内する sitemap index が欠落していれば報告する", (t) => {
+  const { broken } = check(t, {
+    "index.html": "",
+    "robots.txt": robots,
+    "sitemap-0.xml": urlset,
+  });
+  assert.deepEqual(broken, [
+    {
+      source: "robots.txt",
+      sitemap: `${ORIGIN}/sitemap-index.xml`,
+      expected: "sitemap-index.xml",
+    },
+  ]);
+});
+
+test("sitemap index が参照する XML が欠落していれば報告する", (t) => {
+  const { broken } = check(t, {
+    "index.html": "",
+    "robots.txt": robots,
+    "sitemap-index.xml": sitemapIndex,
+  });
+  assert.deepEqual(broken, [
+    {
+      source: "sitemap-index.xml",
+      sitemap: `${ORIGIN}/sitemap-0.xml`,
+      expected: "sitemap-0.xml",
+    },
+  ]);
+});
+
 test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {
   // "/..%2F<dist 名>-x" は dist の外 (兄弟) を指す。そこに実ファイルがあっても不可。
   const dist = mkdtempSync(join(tmpdir(), "links-"));
