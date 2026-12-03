@@ -11,6 +11,19 @@ import {
   findViolations,
   readSiteOrigin,
 } from "./check-csp-scripts.mjs";
+import { runViaBothPaths } from "./entrypoint-fixture.mjs";
+
+test("実パスでもシンボリックリンク経由でも同じ違反を報告する (#288)", (t) => {
+  const results = runViaBothPaths(
+    t,
+    "check-csp-scripts.mjs",
+    "<style>a{}</style>"
+  );
+  for (const { status, stderr } of results) {
+    assert.equal(status, 1);
+    assert.match(stderr, /style/);
+  }
+});
 
 const headersCsp = () =>
   extractCsp(

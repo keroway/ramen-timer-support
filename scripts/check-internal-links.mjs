@@ -406,4 +406,4 @@ function main() {
   console.log(`内部リンク検査: ${count} ファイル OK`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (import.meta.main) main();
