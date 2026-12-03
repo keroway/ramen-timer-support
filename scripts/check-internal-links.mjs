@@ -9,6 +9,8 @@
 // 同一オリジンの rel=stylesheet の link も同様に検証する (#276)。
 // robots.txt と同一オリジンの Sitemap 行があることも検証する (#277)。
 // 各ページに同一オリジンの rel=stylesheet の link があることも検証する (#282)。
+// サイトマップは XML として読み、urlset の同一オリジンの <loc> が dist/ のページを
+// 指すことを検証する (#283)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -137,6 +139,102 @@ function missingFile(distDir, siteOrigin, pageUrl, content) {
   return relative(distDir, path).split(sep).join("/");
 }
 
+const XML_TOKEN =
+  /<!--(?:(?!--)[\s\S])*-->|<\?[\s\S]*?\?>|<!\[CDATA\[(?<cdata>[\s\S]*?)\]\]>|<\/(?<close>[A-Za-z_:][\w.:-]*)\s*>|<(?<open>[A-Za-z_:][\w.:-]*)(?:\s+[A-Za-z_:][\w.:-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*(?<empty>\/?)>|(?<text>[^<]+)/y;
+const XML_ENTITY = /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([\da-fA-F]+));/g;
+const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function decodeEntities(text) {
+  return text.replace(XML_ENTITY, (_, name, dec, hex) => {
+    if (name) return NAMED[name];
+    return String.fromCodePoint(Number.parseInt(dec ?? hex, dec ? 10 : 16));
+  });
+}
+
+// サイトマップに必要な範囲の整形式チェック (DOCTYPE は非対応)。
+// 戻り値はルート要素 { name, children, text }。整形式でなければ null。
+function parseXml(source) {
+  // 先頭の BOM は読み飛ばす。
+  const xml = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+  const document = { children: [], text: "" };
+  const stack = [document];
+  const token = new RegExp(XML_TOKEN);
+  while (token.lastIndex < xml.length) {
+    const match = token.exec(xml);
+    if (match === null) return null;
+    const { cdata, close, open, empty, text } = match.groups;
+    const parent = stack.at(-1);
+    if (open !== undefined) {
+      const element = { name: open, children: [], text: "" };
+      parent.children.push(element);
+      if (!empty) stack.push(element);
+    } else if (close !== undefined) {
+      if (stack.length === 1 || parent.name !== close) return null;
+      stack.pop();
+    } else if (cdata !== undefined) {
+      if (stack.length === 1) return null;
+      parent.text += cdata;
+    } else if (text !== undefined) {
+      if (stack.length === 1 && text.trim() !== "") return null;
+      if (text.replace(XML_ENTITY, "").includes("&")) return null;
+      try {
+        parent.text += decodeEntities(text);
+      } catch {
+        return null; // 範囲外の文字参照
+      }
+    }
+  }
+  if (stack.length !== 1 || document.children.length !== 1) return null;
+  return document.children[0];
+}
+
+// root 直下の entry 要素が持つ <loc> の値。
+function locs(root, entry) {
+  return root.children
+    .filter((child) => child.name === entry)
+    .flatMap((child) => child.children.filter((c) => c.name === "loc"))
+    .map((loc) => loc.text.trim());
+}
+
+// ページの URL は candidates の規則で解決する。戻り値は欠落内容。
+// 外部オリジンか実在すれば null。
+function missingPage(distDir, siteOrigin, baseHref, href) {
+  let url;
+  let pathname;
+  try {
+    url = new URL(href, baseHref);
+    if (url.origin !== siteOrigin) return null;
+    pathname = decodeURIComponent(url.pathname);
+    if (pathname.includes("\0")) throw new Error("NUL を含むパス");
+  } catch {
+    return "(解釈できない URL)";
+  }
+  const paths = candidates(distDir, pathname);
+  if (paths.some((p) => isInside(distDir, p) && isFile(p))) return null;
+  return paths
+    .map((p) => relative(distDir, p).split(sep).join("/"))
+    .join(" / ");
+}
+
+// urlset の <loc> (ページ URL) を照合する (#283)。
+function brokenPages(distDir, siteOrigin, source, root) {
+  const broken = [];
+  for (const loc of locs(root, "url")) {
+    // 掲載先は完全な URL で書く (sitemaps.org) ので base なしで解釈する。
+    const expected = missingPage(distDir, siteOrigin, undefined, loc);
+    if (expected !== null) broken.push({ source, sitemap: loc, expected });
+  }
+  return broken;
+}
+
+function readSitemap(distDir, url) {
+  const source = decodeURIComponent(url.pathname).slice(1);
+  return {
+    source,
+    root: parseXml(readFileSync(join(distDir, source), "utf8")),
+  };
+}
+
 // robots.txt の同一オリジンの Sitemap と、sitemap index が参照する XML を検証する
 // (#272)。sitemap index は入れ子にできないので 1 段だけたどる (sitemaps.org)。
 function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
@@ -164,18 +262,31 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
     }
     const url = new URL(sitemap, robotsUrl);
     if (url.origin !== siteOrigin) continue;
-    const source = decodeURIComponent(url.pathname).slice(1);
-    const xml = readFileSync(join(distDir, source), "utf8").replace(
-      /<!--[\s\S]*?-->/g,
-      ""
-    );
-    // urlset の <loc> はページ URL なので照合しない。
-    if (!/<sitemapindex[\s>]/.test(xml)) continue;
-    for (const [, loc] of xml.matchAll(/<loc>\s*([^<]*?)\s*<\/loc>/g)) {
+    const { source, root } = readSitemap(distDir, url);
+    if (root?.name === "urlset") {
+      broken.push(...brokenPages(distDir, siteOrigin, source, root));
+      continue;
+    }
+    if (root?.name !== "sitemapindex") {
+      broken.push({ source, expected: "XML の urlset か sitemapindex" });
+      continue;
+    }
+    for (const loc of locs(root, "sitemap")) {
       const missing = missingFile(distDir, siteOrigin, url, loc);
       if (missing !== null) {
         broken.push({ source, sitemap: loc, expected: missing });
+        continue;
       }
+      const childUrl = new URL(loc, url);
+      if (childUrl.origin !== siteOrigin) continue;
+      const child = readSitemap(distDir, childUrl);
+      if (child.root?.name !== "urlset") {
+        broken.push({ source: child.source, expected: "XML の urlset" });
+        continue;
+      }
+      broken.push(
+        ...brokenPages(distDir, siteOrigin, child.source, child.root)
+      );
     }
   }
   if (requireSitemap && !declaresOwn) broken.push(missingDecl);
@@ -185,6 +296,7 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
 // 戻り値は { count: 検査した HTML 数, broken: [{ source, href, expected }] }。
 // サイトマップの欠落は { source, sitemap, expected }、
 // robots.txt の宣言自体の欠落は { source: "robots.txt", expected }。
+// XML として読めないサイトマップは { source, expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
 // スキップリンクやスタイルシートの link 自体の欠落は { source, expected }。
@@ -247,23 +359,8 @@ export function checkInternalLinks(
       if (expected !== null) broken.push({ source, rel, href, expected });
     }
     for (const href of links) {
-      let url;
-      let pathname;
-      try {
-        url = new URL(href, resolveFrom);
-        if (url.origin !== siteOrigin) continue;
-        pathname = decodeURIComponent(url.pathname);
-        if (pathname.includes("\0")) throw new Error("NUL を含むパス");
-      } catch {
-        broken.push({ source, href, expected: "(解釈できない URL)" });
-        continue;
-      }
-      const paths = candidates(distDir, pathname);
-      if (paths.some((p) => isInside(distDir, p) && isFile(p))) continue;
-      const expected = paths
-        .map((p) => relative(distDir, p).split(sep).join("/"))
-        .join(" / ");
-      broken.push({ source, href, expected });
+      const expected = missingPage(distDir, siteOrigin, resolveFrom, href);
+      if (expected !== null) broken.push({ source, href, expected });
     }
   }
   broken.push(...brokenSitemaps(distDir, siteOrigin, requireSitemap));
@@ -279,6 +376,7 @@ function main() {
   for (const { source, rel, href, ogImage, sitemap, expected } of broken) {
     let ref = `リンク切れ href="${href}"`;
     if (href === undefined) ref = "必須要素の不備";
+    if (source.endsWith(".xml")) ref = "サイトマップの内容の不備";
     if (source === "robots.txt") ref = "サイトマップ宣言の不備";
     if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
     if (ogImage !== undefined) {
