@@ -82,14 +82,18 @@ export function findLinks(html) {
     if (!inert && !VOID_TAGS.has(tag)) {
       if (inHidden) {
         if (tag === hiddenTag) hiddenDepth += 1;
-      } else if (attrs.has("hidden")) {
+        // template の終了タグは上の分岐が消費するので、追跡を始めない。
+      } else if (tag !== "template" && attrs.has("hidden")) {
         hiddenTag = tag;
         hiddenDepth = 1;
       }
     }
     const id = attrs.get("id");
     if (id && !inert) ids.add(id);
-    if (id && !inert && tag === "main") mainIds.add(id);
+    // 自身か祖先が hidden の main は、スキップ先として数えない (#298)。
+    if (id && !inert && tag === "main" && !inHidden && !attrs.has("hidden")) {
+      mainIds.add(id);
+    }
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
       if (!inert) hasOgImage = true;
