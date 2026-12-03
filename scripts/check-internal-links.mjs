@@ -16,6 +16,7 @@
 // カスタム 404 ページ (404.html) があることも検証する (#304)。
 // トップとプライバシーポリシーの canonical と og:url が、そのページ自身の URL を
 // 指すことも検証する (#305)。
+// トップに有効な mailto: 宛先の問い合わせリンクがあることも検証する (#306)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -57,9 +58,24 @@ function neverMatchesScreen(media) {
     );
 }
 
+// mailto: の宛先に、ドメインにドットを含むメールアドレスがあるか (#306)。
+function isMailto(href) {
+  const match = /^\s*mailto:([^?#]*)/i.exec(href);
+  if (match === null) return false;
+  try {
+    return decodeURIComponent(match[1])
+      .split(",")
+      .some((a) => /^[^\s@<>]+@[^\s@<>.]+(\.[^\s@<>.]+)+$/.test(a.trim()));
+  } catch {
+    return false;
+  }
+}
+
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
+  // template の中身でも hidden でもない mailto: リンクがあるか (#306)。
+  let hasContactLink = false;
   const skipTargets = [];
   // 自身も祖先も hidden でないスキップリンクだけが必須リンクの候補になる
   // (#278, #294)。
@@ -144,6 +160,9 @@ export function findLinks(html) {
       continue;
     }
     links.push(href);
+    if (!inert && !inHidden && !attrs.has("hidden") && isMailto(href)) {
+      hasContactLink = true;
+    }
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
@@ -160,6 +179,7 @@ export function findLinks(html) {
     mainIds,
     ogImages,
     hasOgImage,
+    hasContactLink,
     noindex,
     canonicals,
     ogUrls,
@@ -406,6 +426,7 @@ export function checkInternalLinks(
     requireRobots = true,
     requireNotFoundPage = true,
     requireCanonical = true,
+    requireContactLink = true,
   } = {}
 ) {
   const broken = [];
@@ -426,6 +447,7 @@ export function checkInternalLinks(
       mainIds,
       ogImages,
       hasOgImage,
+      hasContactLink,
       noindex,
       canonicals,
       ogUrls,
@@ -439,6 +461,9 @@ export function checkInternalLinks(
     }
     if (requireOgImage && !hasOgImage) {
       broken.push({ source, expected: "og:image の meta タグ" });
+    }
+    if (requireContactLink && source === "index.html" && !hasContactLink) {
+      broken.push({ source, expected: "mailto: の問い合わせリンク" });
     }
     const wantsNoindex = NOINDEX_PAGES.get(source);
     if (
