@@ -14,6 +14,8 @@
 // サイトマップ群に / と /privacy/ が掲載されていることも検証する (#286)。
 // 各ページに og:image の meta タグがあることも検証する (#292)。
 // カスタム 404 ページ (404.html) があることも検証する (#304)。
+// トップとプライバシーポリシーの canonical と og:url が、そのページ自身の URL を
+// 指すことも検証する (#305)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -30,6 +32,8 @@ const NOINDEX_PAGES = new Map([
   ["privacy/index.html", false],
   ["404.html", true],
 ]);
+// canonical と og:url がページ自身の URL を指すべきページ。
+const CANONICAL_PAGES = new Set(["index.html", "privacy/index.html"]);
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 // コメントと、中身がテキスト扱いの要素は読み飛ばす。開始タグは引用符付き属性値ごと
@@ -69,6 +73,8 @@ export function findLinks(html) {
   const ogImages = [];
   let hasOgImage = false;
   let noindex = false;
+  const canonicals = [];
+  const ogUrls = [];
   const assets = [];
   let base;
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
@@ -107,6 +113,9 @@ export function findLinks(html) {
       ogImages.push(attrs.get("content") ?? "");
       if (!inert) hasOgImage = true;
     }
+    if (!inert && tag === "meta" && attrs.get("property") === "og:url") {
+      ogUrls.push(attrs.get("content") ?? "");
+    }
     // none は noindex, nofollow と同じ意味。
     if (
       !inert &&
@@ -124,6 +133,7 @@ export function findLinks(html) {
         : rels.find((r) => ASSET_RELS.has(r));
       const offScreen = neverMatchesScreen(attrs.get("media"));
       const href = attrs.get("href") ?? "";
+      if (!inert && rels.includes("canonical")) canonicals.push(href);
       if (rel) assets.push({ rel, href, inert, offScreen });
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
@@ -151,6 +161,8 @@ export function findLinks(html) {
     ogImages,
     hasOgImage,
     noindex,
+    canonicals,
+    ogUrls,
     assets,
   };
 }
@@ -382,7 +394,7 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
 // スキップリンク・スタイルシートの link・og:image の meta 自体の欠落は
-// { source, expected }。
+// { source, expected }。canonical と og:url の欠落・不一致も { source, expected }。
 export function checkInternalLinks(
   distDir,
   siteOrigin,
@@ -393,6 +405,7 @@ export function checkInternalLinks(
     requireOgImage = true,
     requireRobots = true,
     requireNotFoundPage = true,
+    requireCanonical = true,
   } = {}
 ) {
   const broken = [];
@@ -414,6 +427,8 @@ export function checkInternalLinks(
       ogImages,
       hasOgImage,
       noindex,
+      canonicals,
+      ogUrls,
       assets,
     } = findLinks(readFileSync(file, "utf8"));
     if (
@@ -435,6 +450,17 @@ export function checkInternalLinks(
         ? "noindex の robots meta タグ"
         : "noindex のない robots meta タグ";
       broken.push({ source, expected });
+    }
+    if (requireCanonical && CANONICAL_PAGES.has(source)) {
+      for (const [tag, values] of [
+        ["canonical の link タグ", canonicals],
+        ["og:url の meta タグ", ogUrls],
+      ]) {
+        if (values.length > 0 && values.every((v) => v === pageUrl.href)) {
+          continue;
+        }
+        broken.push({ source, expected: `${pageUrl.href} を指す ${tag}` });
+      }
     }
     for (const ogImage of ogImages) {
       const expected = missingFile(distDir, siteOrigin, pageUrl, ogImage);
