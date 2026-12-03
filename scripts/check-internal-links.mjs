@@ -8,6 +8,7 @@
 // 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
 // 同一オリジンの rel=stylesheet の link も同様に検証する (#276)。
 // robots.txt と同一オリジンの Sitemap 行があることも検証する (#277)。
+// 各ページに同一オリジンの rel=stylesheet の link があることも検証する (#282)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -178,11 +179,15 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
 // robots.txt の宣言自体の欠落は { source: "robots.txt", expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
-// スキップリンク自体の欠落は { source, expected }。
+// スキップリンクやスタイルシートの link 自体の欠落は { source, expected }。
 export function checkInternalLinks(
   distDir,
   siteOrigin,
-  { requireSkipLink = true, requireSitemap = true } = {}
+  {
+    requireSkipLink = true,
+    requireSitemap = true,
+    requireStylesheet = true,
+  } = {}
 ) {
   const broken = [];
   let count = 0;
@@ -218,6 +223,16 @@ export function checkInternalLinks(
       broken.push({ source, href, expected: `id="${href.slice(1)}"` });
     }
     const resolveFrom = baseUrl(base, pageUrl);
+    // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
+    const hasOwnStylesheet = assets.some(
+      ({ rel, href }) =>
+        rel === "stylesheet" &&
+        URL.canParse(href, resolveFrom) &&
+        new URL(href, resolveFrom).origin === siteOrigin
+    );
+    if (requireStylesheet && !hasOwnStylesheet) {
+      broken.push({ source, expected: "同一オリジンのスタイルシート" });
+    }
     for (const { rel, href } of assets) {
       const expected = missingFile(distDir, siteOrigin, resolveFrom, href);
       if (expected !== null) broken.push({ source, rel, href, expected });
@@ -254,7 +269,7 @@ function main() {
   }
   for (const { source, rel, href, ogImage, sitemap, expected } of broken) {
     let ref = `リンク切れ href="${href}"`;
-    if (href === undefined) ref = "スキップリンクの不備";
+    if (href === undefined) ref = "必須要素の不備";
     if (source === "robots.txt") ref = "サイトマップ宣言の不備";
     if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
     if (ogImage !== undefined) {
