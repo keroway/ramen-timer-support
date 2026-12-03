@@ -17,6 +17,7 @@
 // トップとプライバシーポリシーの canonical と og:url が、そのページ自身の URL を
 // 指すことも検証する (#305)。
 // トップに公式窓口宛ての mailto: 問い合わせリンクがあることも検証する (#306, #310)。
+// プライバシーポリシーに本文を持つ日英両方の言語セクションがあることも検証する (#311)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -35,6 +36,8 @@ const NOINDEX_PAGES = new Map([
   ["privacy/index.html", false],
   ["404.html", true],
 ]);
+// プライバシーポリシーに必須の言語セクション (日英併記)。
+const POLICY_LANGS = ["ja", "en"];
 // canonical と og:url がページ自身の URL を指すべきページ。
 const CANONICAL_PAGES = new Set(["index.html", "privacy/index.html"]);
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
@@ -103,11 +106,35 @@ export function findLinks(html) {
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
   // スキップリンクとその遷移先 (#287) には数えない。
   let templateDepth = 0;
-  for (const { groups } of html.matchAll(TOKEN)) {
+  // 見出し以外の表示テキストを持つ <section lang> の言語 (#311)。
+  const bodyLangs = new Set();
+  let section;
+  let inHeading = false;
+  let textStart = 0;
+  for (const match of html.matchAll(TOKEN)) {
+    const { groups, index } = match;
+    // 直前のトークンとの間のテキスト。コメントや script 等はトークンなので含まない。
+    if (
+      section &&
+      !inHeading &&
+      templateDepth === 0 &&
+      hiddenDepth === 0 &&
+      html.slice(textStart, index).trim() !== ""
+    ) {
+      bodyLangs.add(section.lang);
+    }
+    textStart = index + match[0].length;
     const end = groups.end?.toLowerCase();
     if (end === "template" && templateDepth > 0) templateDepth -= 1;
     else if (templateDepth === 0 && hiddenDepth > 0 && end === hiddenTag) {
       hiddenDepth -= 1;
+    }
+    if (templateDepth === 0 && end !== undefined) {
+      if (/^h[1-6]$/.test(end)) inHeading = false;
+      if (section && end === "section") {
+        section.depth -= 1;
+        if (section.depth === 0) section = undefined;
+      }
     }
     const tag = groups.tag?.toLowerCase();
     if (tag === undefined) continue;
@@ -124,6 +151,13 @@ export function findLinks(html) {
       } else if (tag !== "template" && attrs.has("hidden")) {
         hiddenTag = tag;
         hiddenDepth = 1;
+      }
+    }
+    if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
+    if (!inert && tag === "section") {
+      if (section) section.depth += 1;
+      else if (attrs.has("lang") && !inHidden && !attrs.has("hidden")) {
+        section = { lang: attrs.get("lang").toLowerCase(), depth: 1 };
       }
     }
     const id = attrs.get("id");
@@ -191,6 +225,7 @@ export function findLinks(html) {
     canonicals,
     ogUrls,
     assets,
+    bodyLangs,
   };
 }
 
@@ -434,6 +469,7 @@ export function checkInternalLinks(
     requireNotFoundPage = true,
     requireCanonical = true,
     requireContactLink = true,
+    requireLangSections = true,
   } = {}
 ) {
   const broken = [];
@@ -459,6 +495,7 @@ export function checkInternalLinks(
       canonicals,
       ogUrls,
       assets,
+      bodyLangs,
     } = findLinks(readFileSync(file, "utf8"));
     if (
       requireSkipLink &&
@@ -474,6 +511,15 @@ export function checkInternalLinks(
         source,
         expected: `mailto:${CONTACT_ADDRESS} の問い合わせリンク`,
       });
+    }
+    if (requireLangSections && source === "privacy/index.html") {
+      for (const lang of POLICY_LANGS) {
+        if (bodyLangs.has(lang)) continue;
+        broken.push({
+          source,
+          expected: `本文を持つ <section lang="${lang}">`,
+        });
+      }
     }
     const wantsNoindex = NOINDEX_PAGES.get(source);
     if (

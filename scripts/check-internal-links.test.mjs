@@ -26,6 +26,7 @@ const ORIGIN = "https://site.example";
 // スキップリンク・スタイルシート・robots.txt を持たない最小の fixture が多いので、
 // 必須化の検査は既定で切る。
 const lenient = {
+  requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -112,6 +113,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
 const skipRequired = {
+  requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -304,6 +306,7 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
 
 // og:image の必須化だけを本番と同じ既定値で検査する (#292)。
 const ogRequired = {
+  requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -379,6 +382,7 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
 
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
 const stylesheetRequired = {
+  requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -570,6 +574,7 @@ const missingDecl = {
 };
 // 本番 (main) と同じく Sitemap 行を必須にする。
 const sitemapRequired = {
+  requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -585,6 +590,7 @@ const selfUrl = (url) => `${canonical(url)}${ogUrl(url)}`;
 
 // canonical と og:url だけを本番と同じ既定値で検査する (#305)。
 const canonicalRequired = {
+  requireLangSections: false,
   requireContactLink: false,
   requireNotFoundPage: false,
   requireRobots: false,
@@ -639,13 +645,16 @@ test("トップの canonical と og:url が別ページを指すと失敗する 
   );
 });
 
+const langSection = (lang, body = "<p>本文</p>") =>
+  `<section lang="${lang}"><h2>見出し</h2>${body}</section>`;
+
 test("本番の既定値で揃った成果物は通る", (t) => {
   const page = `${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>`;
   const files = {
     "a.css": "",
     "404.html": `${page}<meta name="robots" content="noindex">`,
     "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com")}`,
-    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}`,
+    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${langSection("ja")}${langSection("en")}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
@@ -662,6 +671,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
 
 // robots の meta タグだけを本番と同じ既定値で検査する (#299)。
 const robotsRequired = {
+  requireLangSections: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -820,6 +830,7 @@ test("robots.txt が直接案内する XML でないサイトマップは報告�
 
 // 問い合わせリンクだけを本番と同じ既定値で検査する (#306)。
 const contactRequired = {
+  requireLangSections: false,
   requireCanonical: false,
   requireNotFoundPage: false,
   requireRobots: false,
@@ -857,6 +868,51 @@ for (const [name, page] of [
       },
     ]);
   });
+}
+
+// 言語セクションだけを本番と同じ既定値で検査する (#311)。
+const langRequired = {
+  requireCanonical: false,
+  requireContactLink: false,
+  requireNotFoundPage: false,
+  requireRobots: false,
+  requireSkipLink: false,
+  requireSitemap: false,
+  requireStylesheet: false,
+  requireOgImage: false,
+};
+
+test("日英の本文があれば入れ子の section でも通る (#311)", (t) => {
+  const nested = "<section><h3>x</h3></section><p><strong>body</strong></p>";
+  const page = `${langSection("ja")}${langSection("en", nested)}`;
+  const result = check(t, { "privacy/index.html": page }, langRequired);
+  assert.deepEqual(result, { count: 1, broken: [] });
+});
+
+for (const [lang, other] of [
+  ["ja", "en"],
+  ["en", "ja"],
+]) {
+  for (const [name, section] of [
+    ["削除した", ""],
+    ["見出しだけにした", langSection(lang, "")],
+    ["コメントだけにした", langSection(lang, "<!-- <p>x</p> -->")],
+    ["hidden にした", `<div hidden>${langSection(lang)}</div>`],
+    ["本文を hidden にした", langSection(lang, "<p hidden>x</p>")],
+    ["template に入れた", `<template>${langSection(lang)}</template>`],
+  ]) {
+    test(`${lang} のセクションを${name}ポリシーは失敗する (#311)`, (t) => {
+      // 後続のテキストは欠落した言語の本文に数えない。
+      const page = `${section}${langSection(other)}<footer>f</footer>`;
+      const { broken } = check(t, { "privacy/index.html": page }, langRequired);
+      assert.deepEqual(broken, [
+        {
+          source: "privacy/index.html",
+          expected: `本文を持つ <section lang="${lang}">`,
+        },
+      ]);
+    });
+  }
 }
 
 test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {
