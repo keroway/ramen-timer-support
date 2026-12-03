@@ -4,6 +4,7 @@
 // クエリの中身は検証しない。フラグメントはスキップリンク (class="skip-link" の
 // href="#...") だけ、同じページに対応する id があることを検証する (#265)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
+// 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -23,6 +24,7 @@ export function findLinks(html) {
   const skipTargets = [];
   const ids = new Set();
   const ogImages = [];
+  const icons = [];
   let base;
   for (const { groups } of html.matchAll(TOKEN)) {
     const tag = groups.tag?.toLowerCase();
@@ -32,6 +34,11 @@ export function findLinks(html) {
     if (id) ids.add(id);
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
+    }
+    if (tag === "link") {
+      const rels = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
+      const rel = rels.find((r) => r === "icon" || r === "apple-touch-icon");
+      if (rel) icons.push({ rel, href: attrs.get("href") ?? "" });
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = attrs.get("href");
@@ -46,7 +53,7 @@ export function findLinks(html) {
       skipTargets.push(href);
     }
   }
-  return { base, links, skipTargets, ids, ogImages };
+  return { base, links, skipTargets, ids, ogImages, icons };
 }
 
 // ブラウザはフラグメントそのまま、次にパーセント復号した値で id を探す。
@@ -103,7 +110,8 @@ function missingImage(distDir, siteOrigin, pageUrl, content) {
 }
 
 // 戻り値は { count: 検査した HTML 数, broken: [{ source, href, expected }] }。
-// og:image の欠落は { source, ogImage, expected }。
+// og:image の欠落は { source, ogImage, expected }、
+// アイコンの欠落は { source, rel, href, expected }。
 export function checkInternalLinks(distDir, siteOrigin) {
   const broken = [];
   let count = 0;
@@ -114,7 +122,7 @@ export function checkInternalLinks(distDir, siteOrigin) {
       source.replace(/(^|\/)index\.html$/, "$1"),
       `${siteOrigin}/`
     );
-    const { base, links, skipTargets, ids, ogImages } = findLinks(
+    const { base, links, skipTargets, ids, ogImages, icons } = findLinks(
       readFileSync(file, "utf8")
     );
     for (const ogImage of ogImages) {
@@ -126,6 +134,10 @@ export function checkInternalLinks(distDir, siteOrigin) {
       broken.push({ source, href, expected: `id="${href.slice(1)}"` });
     }
     const resolveFrom = baseUrl(base, pageUrl);
+    for (const { rel, href } of icons) {
+      const expected = missingImage(distDir, siteOrigin, resolveFrom, href);
+      if (expected !== null) broken.push({ source, rel, href, expected });
+    }
     for (const href of links) {
       let url;
       let pathname;
@@ -155,11 +167,12 @@ function main() {
     console.error("dist/ に HTML がありません。先に build を実行してください");
     process.exit(1);
   }
-  for (const { source, href, ogImage, expected } of broken) {
-    const ref =
-      ogImage === undefined
-        ? `リンク切れ href="${href}"`
-        : `og:image の参照切れ content="${ogImage}"`;
+  for (const { source, rel, href, ogImage, expected } of broken) {
+    let ref = `リンク切れ href="${href}"`;
+    if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
+    if (ogImage !== undefined) {
+      ref = `og:image の参照切れ content="${ogImage}"`;
+    }
     console.error(`dist/${source}: ${ref} (欠落: ${expected})`);
   }
   if (broken.length > 0) process.exit(1);

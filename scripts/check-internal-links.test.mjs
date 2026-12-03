@@ -131,6 +131,31 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
   );
 });
 
+const icon = (rel, href) => `<link rel="${rel}" href="${href}">`;
+const bothIcons = `${icon("icon", "/favicon.svg")}${icon("apple-touch-icon", "/apple-touch-icon.png")}`;
+
+test("実在するアイコンと外部オリジン・data: のアイコンは通る", (t) => {
+  const result = check(t, {
+    "index.html": bothIcons,
+    "privacy/index.html": `${icon("icon", "https://other.example/x.png")}${icon("icon", "data:,")}`,
+    "favicon.svg": "<svg/>",
+    "apple-touch-icon.png": "",
+  });
+  assert.deepEqual(result, { count: 2, broken: [] });
+});
+
+for (const [rel, name, present] of [
+  ["icon", "favicon.svg", "apple-touch-icon.png"],
+  ["apple-touch-icon", "apple-touch-icon.png", "favicon.svg"],
+]) {
+  test(`${name} だけが欠落していれば参照元と欠落先を報告する`, (t) => {
+    const { broken } = check(t, { "index.html": bothIcons, [present]: "" });
+    assert.deepEqual(broken, [
+      { source: "index.html", rel, href: `/${name}`, expected: name },
+    ]);
+  });
+}
+
 test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {
   // "/..%2F<dist 名>-x" は dist の外 (兄弟) を指す。そこに実ファイルがあっても不可。
   const dist = mkdtempSync(join(tmpdir(), "links-"));
