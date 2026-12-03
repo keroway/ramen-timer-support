@@ -385,6 +385,36 @@ test("rel のトークン順によらず stylesheet を認識する", (t) => {
   assert.deepEqual(result, { count: 2, broken: [] });
 });
 
+const cssWithMedia = (media) =>
+  `<link rel="stylesheet" href="/a.css" media="${media}">`;
+
+test("印刷専用の stylesheet しかないページは失敗する", (t) => {
+  const medias = ["print", " Only Print ", "print and (color), not screen"];
+  const files = Object.fromEntries(
+    medias.map((media, i) => [`${i}.html`, cssWithMedia(media)])
+  );
+  const { broken } = check(t, { ...files, "a.css": "" }, stylesheetRequired);
+  assert.deepEqual(broken.map(({ source }) => source).sort(), [
+    "0.html",
+    "1.html",
+    "2.html",
+  ]);
+});
+
+test("画面用の stylesheet があれば印刷用を併設しても通る", (t) => {
+  const result = check(
+    t,
+    {
+      "404.html": `<link rel="stylesheet" href="/a.css">${cssWithMedia("print")}`,
+      "index.html": cssWithMedia("print, screen"),
+      "privacy/index.html": cssWithMedia("not print"),
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(result, { count: 3, broken: [] });
+});
+
 const robots = `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap-index.xml\n`;
 const sitemapIndex = `<sitemapindex><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`;
 // ほとんどの fixture が index.html だけを持つので、掲載先はトップにする。
