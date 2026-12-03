@@ -30,6 +30,16 @@ const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 const TOKEN =
   /<!--(?:-?>|[\s\S]*?(?:-->|$))|<\/(?<templateEnd>template)(?=[\s/>])[^>]*>|<(?<raw>script|style|textarea|title)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?(?:<\/\k<raw>\s*>|$)|<(?<tag>[a-z][^\s/>]*)(?<attrs>(?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
 
+// media の全クエリが印刷向けなら、画面にはスタイルが適用されない (#293)。
+function isPrintOnly(media) {
+  if (!media?.trim()) return false;
+  return media
+    .split(",")
+    .every((q) =>
+      /^\s*((only\s+)?print(\s+and\b.*)?|not\s+screen)\s*$/is.test(q)
+    );
+}
+
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
@@ -66,7 +76,9 @@ export function findLinks(html) {
       const rel = rels.includes("stylesheet")
         ? "stylesheet"
         : rels.find((r) => ASSET_RELS.has(r));
-      if (rel) assets.push({ rel, href: attrs.get("href") ?? "", inert });
+      const printOnly = isPrintOnly(attrs.get("media"));
+      const href = attrs.get("href") ?? "";
+      if (rel) assets.push({ rel, href, inert, printOnly });
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = attrs.get("href");
@@ -372,8 +384,9 @@ export function checkInternalLinks(
     const resolveFrom = baseUrl(base, pageUrl);
     // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
     const hasOwnStylesheet = assets.some(
-      ({ rel, href, inert }) =>
+      ({ rel, href, inert, printOnly }) =>
         !inert &&
+        !printOnly &&
         rel === "stylesheet" &&
         URL.canParse(href, resolveFrom) &&
         new URL(href, resolveFrom).origin === siteOrigin
