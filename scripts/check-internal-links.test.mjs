@@ -317,8 +317,10 @@ test("rel のトークン順によらず stylesheet を認識する", (t) => {
 
 const robots = `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap-index.xml\n`;
 const sitemapIndex = `<sitemapindex><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`;
-// urlset の <loc> はページ URL なので、ファイルとしては照合しない。
-const urlset = `<urlset><url><loc>${ORIGIN}/privacy/</loc></url></urlset>`;
+// ほとんどの fixture が index.html だけを持つので、掲載先はトップにする。
+const urlsetOf = (...locs) =>
+  `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locs.map((l) => `<url><loc>${l}</loc></url>`).join("")}</urlset>`;
+const urlset = urlsetOf(`${ORIGIN}/`);
 
 test("サイトマップが揃っていて外部オリジンの宣言があっても通る", (t) => {
   const result = check(t, {
@@ -401,6 +403,78 @@ for (const [name, line] of [
     assert.deepEqual(broken, [missingDecl]);
   });
 }
+
+const withSitemap = (sitemap0) => ({
+  "index.html": "",
+  "privacy/index.html": "",
+  "robots.txt": robots,
+  "sitemap-index.xml": sitemapIndex,
+  "sitemap-0.xml": sitemap0,
+});
+
+test("トップとプライバシーポリシーの掲載先は通る", (t) => {
+  const xml = urlsetOf(
+    `${ORIGIN}/`,
+    `${ORIGIN}/privacy/`,
+    "https://other.example/missing"
+  );
+  assert.deepEqual(check(t, withSitemap(xml)), { count: 2, broken: [] });
+});
+
+for (const [name, files] of [
+  ["index 経由の", withSitemap(urlsetOf(`${ORIGIN}/privcay/`))],
+  [
+    "robots.txt が直接案内する",
+    {
+      "index.html": "",
+      "robots.txt": `Sitemap: ${ORIGIN}/sitemap-0.xml`,
+      "sitemap-0.xml": urlsetOf(`${ORIGIN}/privcay/`),
+    },
+  ],
+]) {
+  test(`${name}サイトマップの存在しない掲載先は報告する`, (t) => {
+    assert.deepEqual(check(t, files).broken, [
+      {
+        source: "sitemap-0.xml",
+        sitemap: `${ORIGIN}/privcay/`,
+        expected: "privcay/index.html",
+      },
+    ]);
+  });
+}
+
+test("相対指定と空の掲載先は報告する", (t) => {
+  const { broken } = check(t, withSitemap(urlsetOf("/privacy/", "")));
+  assert.deepEqual(
+    broken.map((b) => b.expected),
+    ["(解釈できない URL)", "(解釈できない URL)"]
+  );
+});
+
+for (const [name, xml] of [
+  ["XML でない", "not XML"],
+  ["空の", ""],
+  ["閉じタグが欠けた", "<urlset><url></urlset>"],
+  ["途中で切れた", `<urlset><url><loc>${ORIGIN}/`],
+  ["& が生の", urlsetOf(`${ORIGIN}/?a=1&b=2`)],
+  ["urlset でない", "<html></html>"],
+]) {
+  test(`${name}サイトマップは XML の不備として報告する`, (t) => {
+    assert.deepEqual(check(t, withSitemap(xml)).broken, [
+      { source: "sitemap-0.xml", expected: "XML の urlset" },
+    ]);
+  });
+}
+
+test("robots.txt が直接案内する XML でないサイトマップは報告する", (t) => {
+  const { broken } = check(t, {
+    ...withSitemap(urlset),
+    "sitemap-index.xml": "not XML",
+  });
+  assert.deepEqual(broken, [
+    { source: "sitemap-index.xml", expected: "XML の urlset か sitemapindex" },
+  ]);
+});
 
 test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {
   // "/..%2F<dist 名>-x" は dist の外 (兄弟) を指す。そこに実ファイルがあっても不可。
