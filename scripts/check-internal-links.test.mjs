@@ -285,6 +285,36 @@ test("link があり CSS だけがなければ参照切れだけを報告する"
   ]);
 });
 
+test("template 内の link だけでは失敗し、template の後の link は数える", (t) => {
+  const link = '<link rel="stylesheet" href="/a.css">';
+  const inert = `<template><template></template>${link}</template>`;
+  const { broken } = check(
+    t,
+    {
+      "404.html": inert,
+      "index.html": `${inert}${link}`,
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(broken, [
+    { source: "404.html", expected: "同一オリジンのスタイルシート" },
+  ]);
+});
+
+test("rel のトークン順によらず stylesheet を認識する", (t) => {
+  const result = check(
+    t,
+    {
+      "404.html": '<link rel="icon stylesheet" href="/a.css">',
+      "index.html": '<link rel="stylesheet icon" href="/a.css">',
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(result, { count: 2, broken: [] });
+});
+
 const robots = `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap-index.xml\n`;
 const sitemapIndex = `<sitemapindex><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`;
 // urlset の <loc> はページ URL なので、ファイルとしては照合しない。
