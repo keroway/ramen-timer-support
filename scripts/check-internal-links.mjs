@@ -82,7 +82,8 @@ export function findLinks(html) {
     if (!inert && !VOID_TAGS.has(tag)) {
       if (inHidden) {
         if (tag === hiddenTag) hiddenDepth += 1;
-      } else if (attrs.has("hidden")) {
+        // template の終了タグは上の分岐が消費するので、追跡を始めない。
+      } else if (tag !== "template" && attrs.has("hidden")) {
         hiddenTag = tag;
         hiddenDepth = 1;
       }

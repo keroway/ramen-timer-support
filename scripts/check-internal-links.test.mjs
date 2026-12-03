@@ -243,7 +243,7 @@ test("自身か祖先が hidden の main はスキップ先に数えない (#298
 });
 
 test("hidden 要素の後にある表示中の main はスキップ先に数える", (t) => {
-  const page = `${skip("#main")}<div hidden></div><main id="main"></main>`;
+  const page = `${skip("#main")}<div hidden></div><template hidden></template><main id="main"></main>`;
   const { broken } = check(t, { "index.html": page }, skipRequired);
   assert.deepEqual(broken, []);
 });
