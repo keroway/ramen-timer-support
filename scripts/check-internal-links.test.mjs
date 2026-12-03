@@ -26,6 +26,7 @@ const ORIGIN = "https://site.example";
 // スキップリンク・スタイルシート・robots.txt を持たない最小の fixture が多いので、
 // 必須化の検査は既定で切る。
 const lenient = {
+  requireCanonical: false,
   requireNotFoundPage: false,
   requireRobots: false,
   requireSkipLink: false,
@@ -110,6 +111,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
 const skipRequired = {
+  requireCanonical: false,
   requireNotFoundPage: false,
   requireRobots: false,
   requireSitemap: false,
@@ -300,6 +302,7 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
 
 // og:image の必須化だけを本番と同じ既定値で検査する (#292)。
 const ogRequired = {
+  requireCanonical: false,
   requireNotFoundPage: false,
   requireRobots: false,
   requireSkipLink: false,
@@ -373,6 +376,7 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
 
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
 const stylesheetRequired = {
+  requireCanonical: false,
   requireNotFoundPage: false,
   requireRobots: false,
   requireSkipLink: false,
@@ -562,6 +566,7 @@ const missingDecl = {
 };
 // 本番 (main) と同じく Sitemap 行を必須にする。
 const sitemapRequired = {
+  requireCanonical: false,
   requireNotFoundPage: false,
   requireRobots: false,
   requireSkipLink: false,
@@ -569,13 +574,72 @@ const sitemapRequired = {
   requireOgImage: false,
 };
 
+const canonical = (url) => `<link rel="canonical" href="${url}">`;
+const ogUrl = (url) => `<meta property="og:url" content="${url}">`;
+const selfUrl = (url) => `${canonical(url)}${ogUrl(url)}`;
+
+// canonical と og:url だけを本番と同じ既定値で検査する (#305)。
+const canonicalRequired = {
+  requireNotFoundPage: false,
+  requireRobots: false,
+  requireSkipLink: false,
+  requireSitemap: false,
+  requireStylesheet: false,
+  requireOgImage: false,
+};
+const top = `${ORIGIN}/`;
+const privacy = `${ORIGIN}/privacy/`;
+const canonicalMissing = `privacy/index.html: ${privacy} を指す canonical の link タグ`;
+const ogUrlMissing = `privacy/index.html: ${privacy} を指す og:url の meta タグ`;
+
+for (const [name, page, expected] of [
+  ["両方がトップを指す", selfUrl(top), [canonicalMissing, ogUrlMissing]],
+  ["両方のタグがない", "", [canonicalMissing, ogUrlMissing]],
+  [
+    "template 内にしかタグがない",
+    `<template>${selfUrl(privacy)}</template>`,
+    [canonicalMissing, ogUrlMissing],
+  ],
+  ["canonical だけがない", ogUrl(privacy), [canonicalMissing]],
+  ["og:url だけがない", canonical(privacy), [ogUrlMissing]],
+  [
+    "誤った canonical が重複する",
+    `${selfUrl(privacy)}${canonical(top)}`,
+    [canonicalMissing],
+  ],
+]) {
+  test(`プライバシーポリシーの${name}成果物は失敗する (#305)`, (t) => {
+    const { broken } = check(
+      t,
+      { "index.html": selfUrl(top), "privacy/index.html": page },
+      canonicalRequired
+    );
+    assert.deepEqual(
+      broken.map((b) => `${b.source}: ${b.expected}`),
+      expected
+    );
+  });
+}
+
+test("トップの canonical と og:url が別ページを指すと失敗する (#305)", (t) => {
+  const { broken } = check(
+    t,
+    { "index.html": selfUrl(privacy), "privacy/index.html": selfUrl(privacy) },
+    canonicalRequired
+  );
+  assert.deepEqual(
+    broken.map((b) => b.source),
+    ["index.html", "index.html"]
+  );
+});
+
 test("本番の既定値で揃った成果物は通る", (t) => {
   const page = `${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>`;
   const files = {
     "a.css": "",
     "404.html": `${page}<meta name="robots" content="noindex">`,
-    "index.html": page,
-    "privacy/index.html": page,
+    "index.html": `${page}${selfUrl(`${ORIGIN}/`)}`,
+    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
@@ -592,6 +656,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
 
 // robots の meta タグだけを本番と同じ既定値で検査する (#299)。
 const robotsRequired = {
+  requireCanonical: false,
   requireNotFoundPage: false,
   requireSkipLink: false,
   requireSitemap: false,
