@@ -89,7 +89,10 @@ export function findLinks(html) {
     }
     const id = attrs.get("id");
     if (id && !inert) ids.add(id);
-    if (id && !inert && tag === "main") mainIds.add(id);
+    // 自身か祖先が hidden の main は、スキップ先として数えない (#298)。
+    if (id && !inert && tag === "main" && !inHidden && !attrs.has("hidden")) {
+      mainIds.add(id);
+    }
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
       if (!inert) hasOgImage = true;
