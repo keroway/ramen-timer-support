@@ -122,6 +122,28 @@ test("main 以外を指すスキップリンクだけでは通らない", (t) =>
   ]);
 });
 
+const hiddenSkip = '<a href="#main" class="skip-link" hidden>x</a>';
+
+test("hidden 付きのスキップリンクだけでは全ページが失敗する", (t) => {
+  const page = `${hiddenSkip}<main id="main"></main>`;
+  const { broken } = check(
+    t,
+    { "index.html": page, "privacy/index.html": page, "404.html": page },
+    skipRequired
+  );
+  assert.deepEqual(broken.map((b) => b.source).sort(), [
+    "404.html",
+    "index.html",
+    "privacy/index.html",
+  ]);
+});
+
+test("hidden 付きの他に有効なスキップリンクがあれば通る", (t) => {
+  const page = `${hiddenSkip}${skip("#main")}<main id="main"></main>`;
+  const { broken } = check(t, { "index.html": page }, skipRequired);
+  assert.deepEqual(broken, []);
+});
+
 test("コメント・script・属性値の中のリンクは拾わない", () => {
   const html = `<!-- <a href="/c"> --><script>'<a href="/s">'</script><div title='<a href="/t">'></div><a data-href="/d" href=/ok>x</a>`;
   assert.deepEqual(findLinks(html).links, ["/ok"]);

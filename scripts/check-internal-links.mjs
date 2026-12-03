@@ -27,6 +27,8 @@ const TOKEN =
 export function findLinks(html) {
   const links = [];
   const skipTargets = [];
+  // hidden でないスキップリンクだけが必須リンクの候補になる (#278)。
+  const usableSkipTargets = [];
   const ids = new Set();
   const mainIds = new Set();
   const ogImages = [];
@@ -58,9 +60,19 @@ export function findLinks(html) {
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
+      if (!attrs.has("hidden")) usableSkipTargets.push(href);
     }
   }
-  return { base, links, skipTargets, ids, mainIds, ogImages, assets };
+  return {
+    base,
+    links,
+    skipTargets,
+    usableSkipTargets,
+    ids,
+    mainIds,
+    ogImages,
+    assets,
+  };
 }
 
 // ブラウザはフラグメントそのまま、次にパーセント復号した値で id を探す。
@@ -181,9 +193,20 @@ export function checkInternalLinks(
       source.replace(/(^|\/)index\.html$/, "$1"),
       `${siteOrigin}/`
     );
-    const { base, links, skipTargets, ids, mainIds, ogImages, assets } =
-      findLinks(readFileSync(file, "utf8"));
-    if (requireSkipLink && !skipTargets.some((h) => hasTarget(mainIds, h))) {
+    const {
+      base,
+      links,
+      skipTargets,
+      usableSkipTargets,
+      ids,
+      mainIds,
+      ogImages,
+      assets,
+    } = findLinks(readFileSync(file, "utf8"));
+    if (
+      requireSkipLink &&
+      !usableSkipTargets.some((h) => hasTarget(mainIds, h))
+    ) {
       broken.push({ source, expected: "<main> へのスキップリンク" });
     }
     for (const ogImage of ogImages) {
