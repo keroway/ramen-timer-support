@@ -11,6 +11,7 @@
 // 各ページに同一オリジンの rel=stylesheet の link があることも検証する (#282)。
 // サイトマップは XML として読み、urlset の同一オリジンの <loc> が dist/ のページを
 // 指すことを検証する (#283)。
+// サイトマップ群に / と /privacy/ が掲載されていることも検証する (#286)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -19,6 +20,8 @@ import { htmlFiles, parseAttrs, readSiteOrigin } from "./check-csp-scripts.mjs";
 
 // 参照先ファイルの実在を検証する link の rel。
 const ASSET_RELS = new Set(["icon", "apple-touch-icon", "stylesheet"]);
+// サイトマップへの掲載が必須のページ (404 は対象外)。
+const REQUIRED_PAGES = ["/", "/privacy/"];
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 // コメントと、中身がテキスト扱いの要素は読み飛ばす。開始タグは引用符付き属性値ごと
@@ -216,10 +219,15 @@ function missingPage(distDir, siteOrigin, baseHref, href) {
     .join(" / ");
 }
 
-// urlset の <loc> (ページ URL) を照合する (#283)。
-function brokenPages(distDir, siteOrigin, source, root) {
+// urlset の <loc> (ページ URL) を照合し、同一オリジンの掲載先を listed に集める
+// (#283, #286)。
+function brokenPages(distDir, siteOrigin, source, root, listed) {
   const broken = [];
   for (const loc of locs(root, "url")) {
+    if (URL.canParse(loc)) {
+      const url = new URL(loc);
+      if (url.origin === siteOrigin) listed.add(url.pathname);
+    }
     // 掲載先は完全な URL で書く (sitemaps.org) ので base なしで解釈する。
     const expected = missingPage(distDir, siteOrigin, undefined, loc);
     if (expected !== null) broken.push({ source, sitemap: loc, expected });
@@ -245,6 +253,7 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
   };
   if (!isFile(robots)) return requireSitemap ? [missingDecl] : [];
   const broken = [];
+  const listed = new Set();
   let declaresOwn = false;
   const robotsUrl = new URL("/robots.txt", siteOrigin);
   const declared = readFileSync(robots, "utf8").matchAll(
@@ -264,7 +273,7 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
     if (url.origin !== siteOrigin) continue;
     const { source, root } = readSitemap(distDir, url);
     if (root?.name === "urlset") {
-      broken.push(...brokenPages(distDir, siteOrigin, source, root));
+      broken.push(...brokenPages(distDir, siteOrigin, source, root, listed));
       continue;
     }
     if (root?.name !== "sitemapindex") {
@@ -285,11 +294,17 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
         continue;
       }
       broken.push(
-        ...brokenPages(distDir, siteOrigin, child.source, child.root)
+        ...brokenPages(distDir, siteOrigin, child.source, child.root, listed)
       );
     }
   }
-  if (requireSitemap && !declaresOwn) broken.push(missingDecl);
+  if (!requireSitemap) return broken;
+  // 宣言自体がなければ掲載先を集められないので、宣言の欠落だけを報告する。
+  if (!declaresOwn) return [...broken, missingDecl];
+  for (const page of REQUIRED_PAGES) {
+    if (listed.has(page)) continue;
+    broken.push({ source: "robots.txt", expected: `サイトマップの ${page}` });
+  }
   return broken;
 }
 

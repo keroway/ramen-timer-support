@@ -374,12 +374,30 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   const files = {
     "a.css": "",
     "index.html": page,
+    "privacy/index.html": page,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
-    "sitemap-0.xml": urlset,
+    "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
   };
-  assert.deepEqual(check(t, files, {}), { count: 1, broken: [] });
+  assert.deepEqual(check(t, files, {}), { count: 2, broken: [] });
 });
+
+for (const [name, locs, page] of [
+  ["プライバシーポリシー", [`${ORIGIN}/`], "/privacy/"],
+  ["トップ", [`${ORIGIN}/privacy/`], "/"],
+  [
+    "外部オリジンにしかないプライバシーポリシー",
+    [`${ORIGIN}/`, "https://other.example/privacy/"],
+    "/privacy/",
+  ],
+]) {
+  test(`${name}の掲載がないサイトマップは報告する`, (t) => {
+    const files = withSitemap(urlsetOf(...locs));
+    assert.deepEqual(check(t, files, sitemapRequired).broken, [
+      { source: "robots.txt", expected: `サイトマップの ${page}` },
+    ]);
+  });
+}
 
 test("robots.txt ファイルが欠落していれば報告する", (t) => {
   const { broken } = check(t, { "index.html": "" }, sitemapRequired);
