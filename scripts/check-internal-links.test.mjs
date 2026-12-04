@@ -468,6 +468,22 @@ test("rel のトークン順によらず stylesheet を認識する", (t) => {
   assert.deepEqual(result, { count: 2, broken: [] });
 });
 
+test("disabled の stylesheet しかないページは失敗し、有効な併設があれば通る (#316)", (t) => {
+  const disabled = '<link rel="stylesheet" href="/a.css" DISABLED>';
+  const { broken } = check(
+    t,
+    {
+      "404.html": disabled,
+      "index.html": `${disabled}<link rel="stylesheet" href="/a.css">`,
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(broken, [
+    { source: "404.html", expected: "同一オリジンのスタイルシート" },
+  ]);
+});
+
 const cssWithMedia = (media) =>
   `<link rel="stylesheet" href="/a.css" media="${media}">`;
 
