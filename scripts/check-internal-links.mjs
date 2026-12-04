@@ -89,6 +89,30 @@ function isPrivacyLink(siteOrigin, baseHref, href) {
   return origin === siteOrigin && /^\/privacy\/?$/.test(pathname);
 }
 
+// 最も外側の name 属性付き要素のタグ名と、同名要素の入れ子の深さを追跡する。
+// 終了タグを省略した要素は閉じないままになり、後続も部分木の中とみなす
+// (検査は失敗側)。
+function trackSubtree(name) {
+  let openTag;
+  let depth = 0;
+  return {
+    inside: () => depth > 0,
+    open(tag, attrs) {
+      if (VOID_TAGS.has(tag)) return;
+      if (depth > 0) {
+        if (tag === openTag) depth += 1;
+        // template の終了タグは呼び出し側が消費するので、追跡を始めない。
+      } else if (tag !== "template" && attrs.has(name)) {
+        openTag = tag;
+        depth = 1;
+      }
+    },
+    close(end) {
+      if (depth > 0 && end === openTag) depth -= 1;
+    },
+  };
+}
+
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
@@ -100,10 +124,9 @@ export function findLinks(html) {
   // 自身も祖先も hidden でないスキップリンクだけが必須リンクの候補になる
   // (#278, #294)。
   const usableSkipTargets = [];
-  // 最も外側の hidden 要素のタグ名と、同名要素の入れ子の深さ。終了タグを
-  // 省略した要素は閉じないままになり、後続も hidden 扱い (検査は失敗側) になる。
-  let hiddenTag;
-  let hiddenDepth = 0;
+  const hidden = trackSubtree("hidden");
+  // inert の部分木はフォーカスも操作もできない (HTML Standard, inert) (#317)。
+  const inertAttr = trackSubtree("inert");
   const ids = new Set();
   const mainIds = new Set();
   const ogImages = [];
@@ -128,7 +151,7 @@ export function findLinks(html) {
       section &&
       !inHeading &&
       templateDepth === 0 &&
-      hiddenDepth === 0 &&
+      !hidden.inside() &&
       html.slice(textStart, index).trim() !== ""
     ) {
       bodyLangs.add(section.lang);
@@ -136,8 +159,9 @@ export function findLinks(html) {
     textStart = index + match[0].length;
     const end = groups.end?.toLowerCase();
     if (end === "template" && templateDepth > 0) templateDepth -= 1;
-    else if (templateDepth === 0 && hiddenDepth > 0 && end === hiddenTag) {
-      hiddenDepth -= 1;
+    else if (templateDepth === 0) {
+      hidden.close(end);
+      inertAttr.close(end);
     }
     if (templateDepth === 0 && end !== undefined) {
       if (/^h[1-6]$/.test(end)) inHeading = false;
@@ -152,16 +176,12 @@ export function findLinks(html) {
     const inert = templateDepth > 0;
     if (tag === "template") templateDepth += 1;
     const attrs = parseAttrs(groups.attrs);
-    const inHidden = hiddenDepth > 0;
-    // template の中身は文書に現れないので、hidden の追跡にも数えない。
-    if (!inert && !VOID_TAGS.has(tag)) {
-      if (inHidden) {
-        if (tag === hiddenTag) hiddenDepth += 1;
-        // template の終了タグは上の分岐が消費するので、追跡を始めない。
-      } else if (tag !== "template" && attrs.has("hidden")) {
-        hiddenTag = tag;
-        hiddenDepth = 1;
-      }
+    const inHidden = hidden.inside();
+    const inInert = inertAttr.inside();
+    // template の中身は文書に現れないので、属性の追跡にも数えない。
+    if (!inert) {
+      hidden.open(tag, attrs);
+      inertAttr.open(tag, attrs);
     }
     if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
     if (!inert && tag === "section") {
@@ -220,8 +240,10 @@ export function findLinks(html) {
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
-      // area は void なので、自身の hidden も併せて見る。
-      if (!inHidden && !attrs.has("hidden")) usableSkipTargets.push(href);
+      // area は void なので、自身の hidden / inert も併せて見る。
+      const unusable =
+        inHidden || inInert || attrs.has("hidden") || attrs.has("inert");
+      if (!unusable) usableSkipTargets.push(href);
     }
   }
   return {
