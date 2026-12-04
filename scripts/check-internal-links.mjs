@@ -201,7 +201,9 @@ export function findLinks(html) {
       const offScreen = neverMatchesScreen(attrs.get("media"));
       const href = attrs.get("href") ?? "";
       if (!inert && rels.includes("canonical")) canonicals.push(href);
-      if (rel) assets.push({ rel, href, inert, offScreen });
+      // disabled の stylesheet は読み込まれない (HTML Standard, link 要素) (#316)。
+      const disabled = attrs.has("disabled");
+      if (rel) assets.push({ rel, href, inert, offScreen, disabled });
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = attrs.get("href");
@@ -575,9 +577,10 @@ export function checkInternalLinks(
     }
     // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
     const hasOwnStylesheet = assets.some(
-      ({ rel, href, inert, offScreen }) =>
+      ({ rel, href, inert, offScreen, disabled }) =>
         !inert &&
         !offScreen &&
+        !disabled &&
         rel === "stylesheet" &&
         URL.canParse(href, resolveFrom) &&
         new URL(href, resolveFrom).origin === siteOrigin
