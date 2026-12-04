@@ -260,6 +260,43 @@ test("hidden 要素の後にある表示中の main はスキップ先に数え�
   assert.deepEqual(broken, []);
 });
 
+test("自身か祖先が inert のスキップリンクだけでは失敗する (#317)", (t) => {
+  const main = '<main id="main"></main>';
+  const { broken } = check(
+    t,
+    {
+      "index.html": `<a href="#main" class="skip-link" inert>x</a>${main}`,
+      "privacy/index.html": `<div inert><div><br></div>${skip("#main")}</div>${main}`,
+      "404.html": `<div INERT><template></div></template>${skip("#main")}</div>${main}`,
+    },
+    skipRequired
+  );
+  const missing = "<main> へのスキップリンク";
+  assert.deepEqual(
+    broken.map(({ source, expected }) => `${source}: ${expected}`).sort(),
+    [
+      `404.html: ${missing}`,
+      `index.html: ${missing}`,
+      `privacy/index.html: ${missing}`,
+    ]
+  );
+});
+
+test("inert の外にも有効なスキップリンクがあれば通る", (t) => {
+  const main = '<main id="main"></main>';
+  const { broken } = check(
+    t,
+    {
+      "index.html": `<a href="#main" class="skip-link" inert>x</a>${skip("#main")}${main}`,
+      "privacy/index.html": `<div inert>${skip("#main")}</div>${skip("#main")}${main}`,
+      // void 要素と template 内の inert は後続に及ばない。
+      "404.html": `<input inert><template><div inert></template>${skip("#main")}${main}`,
+    },
+    skipRequired
+  );
+  assert.deepEqual(broken, []);
+});
+
 test("コメント・script・属性値の中のリンクは拾わない", () => {
   const html = `<!-- <a href="/c"> --><script>'<a href="/s">'</script><div title='<a href="/t">'></div><a data-href="/d" href=/ok>x</a>`;
   assert.deepEqual(findLinks(html).links, ["/ok"]);
