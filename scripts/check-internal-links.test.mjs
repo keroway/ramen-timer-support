@@ -23,6 +23,7 @@ test("実パスでもシンボリックリンク経由でも同じリンク切�
 });
 
 const ORIGIN = "https://site.example";
+const CSS = "body{margin:0}";
 
 // スキップリンク・スタイルシート・robots.txt を持たない最小の fixture が多いので、
 // 必須化の検査は既定で切る。
@@ -669,7 +670,7 @@ for (const [rel, name, format, body] of [
         source: "index.html",
         rel,
         href: `/${name}`,
-        badIcon: true,
+        badContent: true,
         expected: `${name} の ${format} データ`,
       },
     ]);
@@ -701,7 +702,7 @@ test("実寸と異なる sizes の Apple Touch Icon は失敗する (#366)", (t)
       source: "index.html",
       rel: "apple-touch-icon",
       href: "/apple-touch-icon.png",
-      badIcon: true,
+      badContent: true,
       expected: 'sizes="1x1" (apple-touch-icon.png の実寸。指定値は "180x180")',
     },
   ]);
@@ -717,7 +718,7 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
   const page = `<link rel="stylesheet" href="${href}">`;
   const pages = ["404.html", "index.html", "privacy/index.html"];
   const files = Object.fromEntries(pages.map((p) => [p, page]));
-  assert.deepEqual(check(t, { ...files, "_astro/BaseLayout.abc.css": "" }), {
+  assert.deepEqual(check(t, { ...files, "_astro/BaseLayout.abc.css": CSS }), {
     count: 3,
     broken: [],
   });
@@ -732,6 +733,30 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
     }))
   );
 });
+
+for (const [name, css] of [
+  ["0 バイト", ""],
+  ["空白とコメントだけ", "﻿ \n/* a { } */\n"],
+  ["閉じていないコメントだけ", "/* a { }"],
+]) {
+  test(`共有 CSS が${name}なら参照する全ページが失敗する (#371)`, (t) => {
+    const href = "/_astro/BaseLayout.abc.css?v=1";
+    const page = `<link rel="stylesheet" href="${href}">`;
+    const pages = ["404.html", "index.html", "privacy/index.html"];
+    const files = Object.fromEntries(pages.map((p) => [p, page]));
+    const { broken } = check(t, { ...files, "_astro/BaseLayout.abc.css": css });
+    assert.deepEqual(
+      broken.sort((a, b) => a.source.localeCompare(b.source)),
+      pages.map((source) => ({
+        source,
+        rel: "stylesheet",
+        href,
+        badContent: true,
+        expected: "CSS の内容",
+      }))
+    );
+  });
+}
 
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
 const stylesheetRequired = {
@@ -761,7 +786,7 @@ for (const [name, page] of [
     const files = Object.fromEntries(pageNames.map((p) => [p, page]));
     const { broken } = check(
       t,
-      { ...files, "_astro/BaseLayout.abc.css": "" },
+      { ...files, "_astro/BaseLayout.abc.css": CSS },
       stylesheetRequired
     );
     assert.deepEqual(
@@ -799,7 +824,7 @@ test("template 内の link だけでは失敗し、template の後の link は�
     {
       "404.html": inert,
       "index.html": `${inert}${link}`,
-      "a.css": "",
+      "a.css": CSS,
     },
     stylesheetRequired
   );
@@ -814,7 +839,7 @@ test("rel のトークン順によらず stylesheet を認識する", (t) => {
     {
       "404.html": '<link rel="icon stylesheet" href="/a.css">',
       "index.html": '<link rel="stylesheet icon" href="/a.css">',
-      "a.css": "",
+      "a.css": CSS,
     },
     stylesheetRequired
   );
@@ -828,7 +853,7 @@ test("disabled の stylesheet しかないページは失敗し、有効な併�
     {
       "404.html": disabled,
       "index.html": `${disabled}<link rel="stylesheet" href="/a.css">`,
-      "a.css": "",
+      "a.css": CSS,
     },
     stylesheetRequired
   );
@@ -845,7 +870,7 @@ test("代替 stylesheet しかないページは失敗し、通常の併設が�
     {
       "404.html": alternate,
       "index.html": `${alternate}<link rel="stylesheet" href="/a.css">`,
-      "a.css": "",
+      "a.css": CSS,
     },
     stylesheetRequired
   );
@@ -861,7 +886,7 @@ test("実在する画像を指す stylesheet しかないページは失敗す�
       "404.html": '<link rel="stylesheet" href="/og-image.png">',
       "index.html": '<link rel="stylesheet" href="/a.css?v=1">',
       "og-image.png": "",
-      "a.css": "",
+      "a.css": CSS,
     },
     stylesheetRequired
   );
@@ -878,7 +903,7 @@ test("印刷専用の stylesheet しかないページは失敗する", (t) => {
   const files = Object.fromEntries(
     medias.map((media, i) => [`${i}.html`, cssWithMedia(media)])
   );
-  const { broken } = check(t, { ...files, "a.css": "" }, stylesheetRequired);
+  const { broken } = check(t, { ...files, "a.css": CSS }, stylesheetRequired);
   assert.deepEqual(broken.map(({ source }) => source).sort(), [
     "0.html",
     "1.html",
@@ -891,7 +916,7 @@ test("media が not all の stylesheet しかないページは失敗する", (t
   const files = Object.fromEntries(
     medias.map((media, i) => [`${i}.html`, cssWithMedia(media)])
   );
-  const { broken } = check(t, { ...files, "a.css": "" }, stylesheetRequired);
+  const { broken } = check(t, { ...files, "a.css": CSS }, stylesheetRequired);
   assert.deepEqual(broken.map(({ source }) => source).sort(), [
     "0.html",
     "1.html",
@@ -906,7 +931,7 @@ test("画面に適用できる候補があれば not all を併設しても通�
       "404.html": `<link rel="stylesheet" href="/a.css">${cssWithMedia("not all")}`,
       "index.html": cssWithMedia("not all, screen"),
       "privacy/index.html": cssWithMedia("not all and (color)"),
-      "a.css": "",
+      "a.css": CSS,
     },
     stylesheetRequired
   );
@@ -920,7 +945,7 @@ test("画面用の stylesheet があれば印刷用を併設しても通る", (t
       "404.html": `<link rel="stylesheet" href="/a.css">${cssWithMedia("print")}`,
       "index.html": cssWithMedia("print, screen"),
       "privacy/index.html": cssWithMedia("not print"),
-      "a.css": "",
+      "a.css": CSS,
     },
     stylesheetRequired
   );
@@ -1105,7 +1130,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   const page = `<html lang="ja">${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>${bothIcons}`;
   const files = {
     ...iconFiles,
-    "a.css": "",
+    "a.css": CSS,
     "404.html": `${page}<meta name="robots" content="noindex">${links("/privacy")}`,
     "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
     "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
