@@ -1098,6 +1098,11 @@ for (const [name, date] of [
   ["datetime をなくした", "<p><time>2026-06-07</time></p>"],
   ["datetime が日付でない", '<time datetime="soon">soon</time>'],
   ["表示テキストを空にした", '<time datetime="2026-06-07"> </time>'],
+  ["ダッシュ表示にした (#329)", '<time datetime="2026-06-07">—</time>'],
+  [
+    "datetime と違う日付表示にした (#329)",
+    '<time datetime="2026-06-07">2026-06-06</time>',
+  ],
   ["hidden にした", `<div hidden>${policyDate}</div>`],
   ["template に入れた", `<template>${policyDate}</template>`],
 ]) {
