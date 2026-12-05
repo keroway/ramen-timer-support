@@ -119,7 +119,8 @@ export function findLinks(html) {
   const links = [];
   // links のうち template の中身でも hidden でもないもの (#312)。
   const usableLinks = [];
-  // template の中身でも hidden でもない公式窓口宛てのリンクがあるか (#306)。
+  // template の中身でも hidden でも inert でもない公式窓口宛てのリンクがあるか
+  // (#306, #322)。
   let hasContactLink = false;
   const skipTargets = [];
   // 自身も祖先も hidden でないスキップリンクだけが必須リンクの候補になる
@@ -244,7 +245,10 @@ export function findLinks(html) {
     links.push(href);
     if (!inert && !inHidden && !attrs.has("hidden")) {
       usableLinks.push(href);
-      hasContactLink ||= isContactMailto(href);
+      // inert のリンクは操作できない。area は void なので自身の属性も見る (#322)。
+      if (!inInert && !attrs.has("inert")) {
+        hasContactLink ||= isContactMailto(href);
+      }
     }
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
