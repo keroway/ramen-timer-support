@@ -20,7 +20,8 @@
 // トップに公式窓口宛ての mailto: 問い合わせリンクがあることも検証する (#306, #310)。
 // プライバシーポリシーに本文を持つ日英両方の言語セクションがあることも検証する (#311)。
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
-// プライバシーポリシーに最終更新日を表示する <time> があることも検証する (#318)。
+// プライバシーポリシーに最終更新日を表示する <time> があること (#318) と、その表示テキストが
+// datetime と一致すること (#329) も検証する。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -147,14 +148,17 @@ export function findLinks(html) {
   let section;
   let inHeading = false;
   let textStart = 0;
-  // 日付の datetime とテキストを持つ、表示される <time> があるか (#318)。
+  // 日付の datetime と同じテキストを表示する <time> があるか (#318, #329)。
   let hasDate = false;
-  let inDate = false;
+  // 直前のトークンが表示される <time> なら、その datetime の日付。
+  let date;
   for (const match of html.matchAll(TOKEN)) {
     const { groups, index } = match;
     // 直前のトークンとの間のテキスト。コメントや script 等はトークンなので含まない。
-    if (inDate) hasDate ||= html.slice(textStart, index).trim() !== "";
-    inDate = false;
+    if (date && groups.end?.toLowerCase() === "time") {
+      hasDate ||= html.slice(textStart, index).trim() === date;
+    }
+    date = undefined;
     if (
       section &&
       !inHeading &&
@@ -192,7 +196,8 @@ export function findLinks(html) {
       inertAttr.open(tag, attrs);
     }
     if (!inert && tag === "time" && !inHidden && !attrs.has("hidden")) {
-      inDate = /^\d{4}-\d{2}-\d{2}$/.test(attrs.get("datetime") ?? "");
+      const datetime = attrs.get("datetime") ?? "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(datetime)) date = datetime;
     }
     if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
     if (!inert && tag === "section") {
