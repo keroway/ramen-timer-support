@@ -14,6 +14,7 @@
 // 指すことを検証する (#283)。要素はサイトマップの名前空間に属するものだけを
 // 数える (#324)。
 // サイトマップ群に / と /privacy/ が掲載されていることも検証する (#286)。
+// noindex 必須の 404 ページが掲載されていないことも検証する (#352)。
 // 各ページに og:image の meta タグがあることも検証する (#292)。
 // カスタム 404 ページ (404.html) があることも検証する (#304)。
 // トップとプライバシーポリシーの canonical と og:url が、そのページ自身の URL を
@@ -507,6 +508,19 @@ function missingPage(distDir, siteOrigin, baseHref, href) {
     .join(" / ");
 }
 
+// 同一オリジンの掲載先の成果物が noindex 必須のページ (404) か (#352)。
+// 実在を missingPage で確認した後に呼ぶ。
+function isNoindexPage(distDir, siteOrigin, loc) {
+  const url = new URL(loc);
+  if (url.origin !== siteOrigin) return false;
+  const path = candidates(distDir, decodeURIComponent(url.pathname)).find(
+    isFile
+  );
+  return (
+    NOINDEX_PAGES.get(relative(distDir, path).split(sep).join("/")) === true
+  );
+}
+
 // urlset の <loc> (ページ URL) を照合し、同一オリジンの掲載先を listed に集める
 // (#283, #286)。
 function brokenPages(distDir, siteOrigin, source, root, listed) {
@@ -519,6 +533,14 @@ function brokenPages(distDir, siteOrigin, source, root, listed) {
     // 掲載先は完全な URL で書く (sitemaps.org) ので base なしで解釈する。
     const expected = missingPage(distDir, siteOrigin, undefined, loc);
     if (expected !== null) broken.push({ source, sitemap: loc, expected });
+    else if (isNoindexPage(distDir, siteOrigin, loc)) {
+      broken.push({
+        source,
+        sitemap: loc,
+        noindexPage: true,
+        expected: "noindex でないページの掲載",
+      });
+    }
   }
   return broken;
 }
@@ -851,6 +873,7 @@ function main() {
   }
   for (const entry of broken) {
     const { source, rel, href, ogImage, sitemap, disallow, expected } = entry;
+    const { noindexPage } = entry;
     let ref = `リンク切れ href="${href}"`;
     if (href === undefined) ref = "必須要素の不備";
     if (source.endsWith(".xml")) ref = "サイトマップの内容の不備";
@@ -860,6 +883,7 @@ function main() {
       ref = `og:image の参照先の不備 content="${ogImage}"`;
     }
     if (sitemap !== undefined) ref = `サイトマップの参照切れ "${sitemap}"`;
+    if (noindexPage) ref = `サイトマップに noindex のページを掲載 "${sitemap}"`;
     if (disallow !== undefined) ref = `クロール拒否 "Disallow: ${disallow}"`;
     console.error(`dist/${source}: ${ref} (欠落: ${expected})`);
   }

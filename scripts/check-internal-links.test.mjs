@@ -1018,6 +1018,24 @@ for (const rules of [
   });
 }
 
+for (const path of ["/404.html", "/404", "/%34%30%34.html"]) {
+  test(`サイトマップに 404 ページ ${path} を掲載すると失敗する (#352)`, (t) => {
+    const loc = `${ORIGIN}${path}`;
+    const files = {
+      ...withSitemap(urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`, loc)),
+      "404.html": "",
+    };
+    assert.deepEqual(check(t, files, sitemapRequired).broken, [
+      {
+        source: "sitemap-0.xml",
+        sitemap: loc,
+        noindexPage: true,
+        expected: "noindex でないページの掲載",
+      },
+    ]);
+  });
+}
+
 test("トップとプライバシーポリシーの掲載先は通る", (t) => {
   const xml = urlsetOf(
     `${ORIGIN}/`,
