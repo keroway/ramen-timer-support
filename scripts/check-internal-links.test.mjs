@@ -507,6 +507,34 @@ for (const [name, target] of [
   });
 }
 
+const ogSize = (axis, value) =>
+  `<meta property="og:image:${axis}" content="${value}">`;
+
+test("og:image の実寸と一致する width と height は通る (#362)", (t) => {
+  const result = check(t, {
+    "index.html": `${og(`${ORIGIN}/og-image.png`)}${ogSize("width", 1)}${ogSize("height", 1)}`,
+    "og-image.png": PNG,
+  });
+  assert.deepEqual(result, { count: 1, broken: [] });
+});
+
+for (const axis of ["width", "height"]) {
+  test(`og:image の実寸と異なる ${axis} は失敗する (#362)`, (t) => {
+    const ogImage = `${ORIGIN}/og-image.png`;
+    const { broken } = check(t, {
+      "index.html": `${og(ogImage)}${ogSize(axis, 1200)}`,
+      "og-image.png": PNG,
+    });
+    assert.deepEqual(broken, [
+      {
+        source: "index.html",
+        ogImage,
+        expected: `og:image:${axis}="1" (og-image.png の実寸。指定値は "1200")`,
+      },
+    ]);
+  });
+}
+
 test("og:image が欠落していれば参照元と欠落画像を報告する", (t) => {
   const ogImage = `${ORIGIN}/og-image.png`;
   const { broken } = check(t, { "index.html": og(ogImage) });
