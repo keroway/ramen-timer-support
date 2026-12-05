@@ -6,7 +6,8 @@
 // 各ページに <main> へ遷移するスキップリンクがあることも検証する (#271)。
 // そのリンクは同じページ内に遷移し、Tab で選べる必要がある (#350)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
-// そのファイルが画像であることも検証する (#341)。
+// そのファイルが画像であることも検証する (#341)。形式は読み取れる PNG に
+// 限る (#351)。
 // 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
 // 同一オリジンの rel=stylesheet の link も同様に検証する (#276)。
 // robots.txt と同一オリジンの Sitemap 行があることも検証する (#277)。
@@ -36,6 +37,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, inflateSync } from "node:zlib";
 import { htmlFiles, parseAttrs, readSiteOrigin } from "./check-csp-scripts.mjs";
 
 // 参照先ファイルの実在を検証する link の rel。
@@ -418,21 +420,67 @@ function missingFile(distDir, siteOrigin, pageUrl, content) {
   return relative(distDir, path).split(sep).join("/");
 }
 
-// 共有画像として使えるラスター形式の先頭バイト (PNG / JPEG / GIF / WebP)。
-// 先頭を 16 進文字列にして照合する。
-const IMAGE_SIGNATURE =
-  /^(?:89504e470d0a1a0a|ffd8ff|47494638(?:37|39)61|52494646.{8}57454250)/;
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+// カラータイプごとの 1 画素のチャンネル数 (W3C PNG, IHDR)。
+const PNG_CHANNELS = new Map([
+  [0, 1],
+  [2, 3],
+  [3, 1],
+  [4, 2],
+  [6, 4],
+]);
+
+// 画素データを展開でき、非インターレースなら IHDR の寸法ぶんあるか。
+function hasPixels(header, data) {
+  const width = header.readUInt32BE(0);
+  const height = header.readUInt32BE(4);
+  const [depth, colorType] = [header[8], header[9]];
+  const channels = PNG_CHANNELS.get(colorType);
+  if (width === 0 || height === 0 || channels === undefined) return false;
+  let size;
+  try {
+    size = inflateSync(data).length;
+  } catch {
+    return false;
+  }
+  if (header[12] !== 0) return size > 0;
+  // 各走査線はフィルタ種別の 1 バイトで始まる。
+  return size === height * (1 + Math.ceil((width * channels * depth) / 8));
+}
+
+// IHDR から IEND までのチャンクが欠けず壊れず、画素データがある PNG か (#351)。
+function isReadablePng(buffer) {
+  if (!buffer.subarray(0, 8).equals(PNG_SIGNATURE)) return false;
+  let header;
+  const data = [];
+  // チャンクは長さ 4 + 種別 4 + データ + CRC 4 バイト。
+  for (let at = 8; at + 12 <= buffer.length; ) {
+    const end = at + 8 + buffer.readUInt32BE(at);
+    if (end + 4 > buffer.length) return false;
+    if (crc32(buffer.subarray(at + 4, end)) !== buffer.readUInt32BE(end)) {
+      return false;
+    }
+    const type = buffer.toString("latin1", at + 4, at + 8);
+    const body = buffer.subarray(at + 8, end);
+    if (header === undefined) {
+      if (type !== "IHDR" || body.length !== 13) return false;
+      header = body;
+    } else if (type === "IDAT") data.push(body);
+    else if (type === "IEND") return hasPixels(header, Buffer.concat(data));
+    at = end + 4;
+  }
+  return false;
+}
 
 // 同一オリジンの og:image が画像でないファイル (ページの HTML など) を指して
-// いないか (#341)。拡張子ではなく内容で判定する。実在の確認は missingFile が先に
-// 行う。戻り値は不備の内容。外部オリジンか画像なら null。
+// いないか (#341)。拡張子ではなく内容で判定する。共有画像の形式は PNG だけを
+// サポートし、画像として読み取れることを確認する (#351)。実在の確認は
+// missingFile が先に行う。戻り値は不備の内容。外部オリジンか PNG なら null。
 function nonImageFile(distDir, siteOrigin, pageUrl, content) {
   const url = new URL(content, pageUrl);
   if (url.origin !== siteOrigin) return null;
   const path = join(distDir, decodeURIComponent(url.pathname));
-  if (IMAGE_SIGNATURE.test(readFileSync(path).toString("hex", 0, 12))) {
-    return null;
-  }
+  if (isReadablePng(readFileSync(path))) return null;
   return `${relative(distDir, path).split(sep).join("/")} の画像データ`;
 }
 
