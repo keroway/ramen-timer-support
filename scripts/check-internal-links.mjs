@@ -28,6 +28,7 @@
 // プライバシーポリシーに本文を持つ日英両方の言語セクションがあることも検証する (#311)。
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
 // 404 ページにも同じ導線があることを検証する (#347)。
+// 404 ページにはサポートトップ (/) へ戻る導線があることも検証する (#374)。
 // プライバシーポリシーに最終更新日を表示する <time> があること (#318) と、その表示テキストが
 // datetime と一致すること (#329) も検証する。
 // プライバシーポリシーの日英それぞれの言語セクションに公式窓口宛ての mailto:
@@ -157,6 +158,13 @@ function isPrivacyLink(siteOrigin, baseHref, href) {
   if (!URL.canParse(href, baseHref)) return false;
   const { origin, pathname } = new URL(href, baseHref);
   return origin === siteOrigin && /^\/privacy\/?$/.test(pathname);
+}
+
+// 同一オリジンのサポートトップへ遷移するリンクか (#374)。
+function isHomeLink(siteOrigin, baseHref, href) {
+  if (!URL.canParse(href, baseHref)) return false;
+  const { origin, pathname } = new URL(href, baseHref);
+  return origin === siteOrigin && pathname === "/";
 }
 
 // 最も外側の name 属性付き要素のタグ名と、同名要素の入れ子の深さを追跡する。
@@ -900,6 +908,7 @@ export function checkInternalLinks(
     requireLangSections = true,
     requirePolicyItems = true,
     requirePrivacyLink = true,
+    requireHomeLink = true,
     requirePolicyDate = true,
     requireIcons = true,
     requireRootLang = true,
@@ -1055,6 +1064,13 @@ export function checkInternalLinks(
       !usableLinks.some((h) => isPrivacyLink(siteOrigin, resolveFrom, h))
     ) {
       broken.push({ source, expected: "/privacy/ へのリンク" });
+    }
+    if (
+      requireHomeLink &&
+      source === "404.html" &&
+      !usableLinks.some((h) => isHomeLink(siteOrigin, resolveFrom, h))
+    ) {
+      broken.push({ source, expected: "サポートトップ (/) へのリンク" });
     }
     // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
     const hasOwnStylesheet = assets.some(

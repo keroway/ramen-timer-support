@@ -28,6 +28,7 @@ const CSS = "body{margin:0}";
 // スキップリンク・スタイルシート・robots.txt を持たない最小の fixture が多いので、
 // 必須化の検査は既定で切る。
 const lenient = {
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requireLangSections: false,
@@ -168,6 +169,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
 const skipRequired = {
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requireLangSections: false,
@@ -559,6 +561,7 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
 
 // og:image の必須化だけを本番と同じ既定値で検査する (#292)。
 const ogRequired = {
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requireLangSections: false,
@@ -760,6 +763,7 @@ for (const [name, css] of [
 
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
 const stylesheetRequired = {
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requireLangSections: false,
@@ -1036,6 +1040,7 @@ const missingDecl = {
 };
 // 本番 (main) と同じく Sitemap 行を必須にする。
 const sitemapRequired = {
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requireLangSections: false,
@@ -1056,6 +1061,7 @@ const selfUrl = (url) => `${canonical(url)}${ogUrl(url)}`;
 
 // canonical と og:url だけを本番と同じ既定値で検査する (#305)。
 const canonicalRequired = {
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requireLangSections: false,
@@ -1131,7 +1137,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   const files = {
     ...iconFiles,
     "a.css": CSS,
-    "404.html": `${page}<meta name="robots" content="noindex">${links("/privacy")}`,
+    "404.html": `${page}<meta name="robots" content="noindex">${links("/", "/privacy")}`,
     "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
     "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
     "robots.txt": robots,
@@ -1159,6 +1165,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
 
 // robots の meta タグだけを本番と同じ既定値で検査する (#299)。
 const robotsRequired = {
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requireLangSections: false,
@@ -1384,6 +1391,7 @@ test("robots.txt が直接案内する XML でないサイトマップは報告�
 
 // 問い合わせリンクだけを本番と同じ既定値で検査する (#306)。
 const contactRequired = {
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requireLangSections: false,
@@ -1473,6 +1481,7 @@ for (const [name, ja, en, missing] of [
 // 言語セクションだけを本番と同じ既定値で検査する (#311)。
 const langRequired = {
   requirePolicyItems: false,
+  requireHomeLink: false,
   requirePrivacyLink: false,
   requireRootLang: false,
   requirePolicyDate: false,
@@ -1661,6 +1670,47 @@ test("inert のリンクの他に操作できる導線があれば通る (#328)"
 
 const untabbable = (href) => `<a tabindex="-1" href="${href}">x</a>`;
 const contact = "mailto:app@keroway.com";
+
+// 404 からサポートトップへ戻る導線だけを検査する (#374)。
+const homeRequired = { ...lenient, requireHomeLink: true };
+const missingHome = {
+  source: "404.html",
+  expected: "サポートトップ (/) へのリンク",
+};
+
+for (const [name, page, ok] of [
+  ["/ へのリンクがあれば通る", links("/"), true],
+  ["完全な URL のトップへのリンクがあれば通る", links(`${ORIGIN}/`), true],
+  [
+    "リンク 3 件がすべて /privacy を指すと失敗する",
+    links("/privacy", "/privacy", "/privacy"),
+    false,
+  ],
+  [
+    "外部オリジンのトップしかないと失敗する",
+    links("https://other.example/"),
+    false,
+  ],
+  [
+    "hidden 内にしか導線がないと失敗する",
+    `<div hidden>${links("/")}</div>`,
+    false,
+  ],
+  ["Tab 順から外れた導線しかないと失敗する", untabbable("/"), false],
+  ["ページ内リンクしかないと失敗する", links("#top"), false],
+]) {
+  test(`404 は${name} (#374)`, (t) => {
+    const files = {
+      "index.html": "",
+      "404.html": page,
+      "privacy/index.html": "",
+    };
+    assert.deepEqual(
+      check(t, files, homeRequired).broken,
+      ok ? [] : [missingHome]
+    );
+  });
+}
 
 for (const [name, rest, ok] of [
   ["しかないと失敗する", "", false],
