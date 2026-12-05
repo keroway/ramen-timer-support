@@ -48,6 +48,8 @@
 // (#367)。
 // トップとプライバシーポリシーに空でない共有用の og:title と og:description が
 // あることも検証する (#375)。
+// 共有レイアウトを使うページに width=device-width を持つ viewport の meta タグが
+// あることも検証する (#387)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -198,6 +200,16 @@ function trackSubtree(name) {
   };
 }
 
+// viewport の meta タグの content が表示幅を端末幅にしているか (#387)。
+// 同じキーが重複すれば後の指定を使う。
+function isDeviceWidth(content) {
+  const pairs = content
+    .toLowerCase()
+    .split(/[,;]/)
+    .map((pair) => pair.split("=").map((part) => part.trim()));
+  return new Map(pairs).get("width") === "device-width";
+}
+
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
@@ -221,6 +233,8 @@ export function findLinks(html) {
   let hasOgImage = false;
   const ogSizes = [];
   let noindex = false;
+  // viewport の meta タグの content (#387)。
+  const viewports = [];
   const canonicals = [];
   const ogUrls = [];
   // og:title と og:description の { property, content } (#375)。
@@ -362,6 +376,13 @@ export function findLinks(html) {
       const property = attrs.get("property");
       ogTexts.push({ property, content: attrs.get("content") ?? "" });
     }
+    if (
+      !inert &&
+      tag === "meta" &&
+      attrs.get("name")?.toLowerCase() === "viewport"
+    ) {
+      viewports.push(attrs.get("content") ?? "");
+    }
     // none は noindex, nofollow と同じ意味。
     if (
       !inert &&
@@ -431,6 +452,7 @@ export function findLinks(html) {
     ogSizes,
     hasContactLink,
     noindex,
+    viewports,
     canonicals,
     ogUrls,
     ogTexts,
@@ -959,6 +981,7 @@ export function checkInternalLinks(
     requireIcons = true,
     requireRootLang = true,
     requireOgText = true,
+    requireViewport = true,
   } = {}
 ) {
   const broken = [];
@@ -983,6 +1006,7 @@ export function checkInternalLinks(
       ogSizes,
       hasContactLink,
       noindex,
+      viewports,
       canonicals,
       ogUrls,
       ogTexts,
@@ -1001,6 +1025,17 @@ export function checkInternalLinks(
       rootLang?.toLowerCase() !== "ja"
     ) {
       broken.push({ source, expected: '<html lang="ja">' });
+    }
+    // 重複した指定はどれが使われても端末幅になることを求める (#387)。
+    if (
+      requireViewport &&
+      NOINDEX_PAGES.has(source) &&
+      !(viewports.length > 0 && viewports.every(isDeviceWidth))
+    ) {
+      broken.push({
+        source,
+        expected: "width=device-width の viewport の meta タグ",
+      });
     }
     if (requirePolicyDate && source === "privacy/index.html" && !hasDate) {
       broken.push({ source, expected: "最終更新日の <time datetime>" });

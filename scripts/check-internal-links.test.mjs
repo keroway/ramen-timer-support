@@ -43,6 +43,7 @@ const lenient = {
   requireStylesheet: false,
   requireOgImage: false,
   requireOgText: false,
+  requireViewport: false,
 };
 function check(t, files, options = lenient) {
   const dist = mkdtempSync(join(tmpdir(), "links-"));
@@ -184,6 +185,7 @@ const skipRequired = {
   requireStylesheet: false,
   requireOgImage: false,
   requireOgText: false,
+  requireViewport: false,
 };
 test("全ページに main へのスキップリンクがあれば通る", (t) => {
   const page = `${skip("#main")}<main id="main"></main>`;
@@ -577,6 +579,7 @@ const ogRequired = {
   requireSitemap: false,
   requireStylesheet: false,
   requireOgText: false,
+  requireViewport: false,
 };
 
 for (const [name, page] of [
@@ -831,6 +834,7 @@ const stylesheetRequired = {
   requireSitemap: false,
   requireOgImage: false,
   requireOgText: false,
+  requireViewport: false,
 };
 const pageNames = ["404.html", "index.html", "privacy/index.html"];
 
@@ -1127,6 +1131,7 @@ const sitemapRequired = {
   requireStylesheet: false,
   requireOgImage: false,
   requireOgText: false,
+  requireViewport: false,
 };
 
 const canonical = (url) => `<link rel="canonical" href="${url}">`;
@@ -1149,6 +1154,7 @@ const canonicalRequired = {
   requireStylesheet: false,
   requireOgImage: false,
   requireOgText: false,
+  requireViewport: false,
 };
 const top = `${ORIGIN}/`;
 const privacy = `${ORIGIN}/privacy/`;
@@ -1207,8 +1213,11 @@ const policyItems = (overrides = {}) =>
 const policyDate =
   '<p>最終更新: <time datetime="2026-06-07">2026-06-07</time></p>';
 
+const viewport = (content) => `<meta name="viewport" content="${content}">`;
+const deviceViewport = viewport("width=device-width, initial-scale=1");
+
 test("本番の既定値で揃った成果物は通る", (t) => {
-  const page = `<html lang="ja">${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>${bothIcons}`;
+  const page = `<html lang="ja">${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>${bothIcons}${deviceViewport}`;
   const files = {
     ...iconFiles,
     "a.css": CSS,
@@ -1238,6 +1247,27 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   });
 });
 
+// viewport の meta タグだけを本番と同じ既定値で検査する (#387)。
+const viewportRequired = { ...lenient, requireViewport: true };
+for (const [name, html, ok] of [
+  ["現行の指定", deviceViewport, true],
+  ["指定の削除", "", false],
+  ["端末幅の指定がない", viewport("initial-scale=1"), false],
+  ["固定幅", viewport("width=1024"), false],
+  ["template 内だけの指定", `<template>${deviceViewport}</template>`, false],
+  ["固定幅との重複", `${deviceViewport}${viewport("width=1024")}`, false],
+]) {
+  test(`viewport: ${name} (#387)`, (t) => {
+    const pages = ["404.html", "index.html", "privacy/index.html"];
+    const files = Object.fromEntries(pages.map((page) => [page, html]));
+    const { broken } = check(t, files, viewportRequired);
+    assert.deepEqual(
+      broken.map(({ source }) => source).sort(),
+      ok ? [] : pages
+    );
+  });
+}
+
 // robots の meta タグだけを本番と同じ既定値で検査する (#299)。
 const robotsRequired = {
   requireHomeLink: false,
@@ -1254,6 +1284,7 @@ const robotsRequired = {
   requireStylesheet: false,
   requireOgImage: false,
   requireOgText: false,
+  requireViewport: false,
 };
 const robotsMeta = (content) => `<meta name="robots" content="${content}">`;
 
@@ -1502,6 +1533,7 @@ const contactRequired = {
   requireStylesheet: false,
   requireOgImage: false,
   requireOgText: false,
+  requireViewport: false,
 };
 
 for (const href of [
@@ -1593,6 +1625,7 @@ const langRequired = {
   requireStylesheet: false,
   requireOgImage: false,
   requireOgText: false,
+  requireViewport: false,
 };
 
 test("日英の本文があれば入れ子の section でも通る (#311)", (t) => {
