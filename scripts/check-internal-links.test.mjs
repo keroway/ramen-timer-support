@@ -299,6 +299,28 @@ test("inert の外にも有効なスキップリンクがあれば通る", (t) =
   assert.deepEqual(broken, []);
 });
 
+test("自身か祖先が inert の main はスキップ先に数えない (#330)", (t) => {
+  const { broken } = check(
+    t,
+    {
+      "index.html": `${skip("#main")}<main id="main" inert></main>`,
+      "404.html": `${skip("#main")}<div inert><main id="main"></main></div>`,
+    },
+    skipRequired
+  );
+  const missing = "<main> へのスキップリンク";
+  assert.deepEqual(
+    broken.map(({ source, expected }) => `${source}: ${expected}`).sort(),
+    [`404.html: ${missing}`, `index.html: ${missing}`]
+  );
+});
+
+test("inert 要素の後にある属性のない main はスキップ先に数える (#330)", (t) => {
+  const page = `${skip("#main")}<div inert></div><template inert></template><main id="main"></main>`;
+  const { broken } = check(t, { "index.html": page }, skipRequired);
+  assert.deepEqual(broken, []);
+});
+
 test("コメント・script・属性値の中のリンクは拾わない", () => {
   const html = `<!-- <a href="/c"> --><script>'<a href="/s">'</script><div title='<a href="/t">'></div><a data-href="/d" href=/ok>x</a>`;
   assert.deepEqual(findLinks(html).links, ["/ok"]);
