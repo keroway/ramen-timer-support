@@ -28,6 +28,7 @@ const ORIGIN = "https://site.example";
 // 必須化の検査は既定で切る。
 const lenient = {
   requirePrivacyLink: false,
+  requireRootLang: false,
   requireLangSections: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -167,6 +168,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 // スキップリンクの必須化だけを本番 (main) と同じ既定値で検査する。
 const skipRequired = {
   requirePrivacyLink: false,
+  requireRootLang: false,
   requireLangSections: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -557,6 +559,7 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
 // og:image の必須化だけを本番と同じ既定値で検査する (#292)。
 const ogRequired = {
   requirePrivacyLink: false,
+  requireRootLang: false,
   requireLangSections: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -733,6 +736,7 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
 // スタイルシートの必須化だけを本番と同じ既定値で検査する (#282)。
 const stylesheetRequired = {
   requirePrivacyLink: false,
+  requireRootLang: false,
   requireLangSections: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -1008,6 +1012,7 @@ const missingDecl = {
 // 本番 (main) と同じく Sitemap 行を必須にする。
 const sitemapRequired = {
   requirePrivacyLink: false,
+  requireRootLang: false,
   requireLangSections: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -1027,6 +1032,7 @@ const selfUrl = (url) => `${canonical(url)}${ogUrl(url)}`;
 // canonical と og:url だけを本番と同じ既定値で検査する (#305)。
 const canonicalRequired = {
   requirePrivacyLink: false,
+  requireRootLang: false,
   requireLangSections: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -1096,7 +1102,7 @@ const policyDate =
   '<p>最終更新: <time datetime="2026-06-07">2026-06-07</time></p>';
 
 test("本番の既定値で揃った成果物は通る", (t) => {
-  const page = `${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>${bothIcons}`;
+  const page = `<html lang="ja">${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>${bothIcons}`;
   const files = {
     ...iconFiles,
     "a.css": "",
@@ -1109,6 +1115,15 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   };
   assert.deepEqual(check(t, files, {}), { count: 3, broken: [] });
 
+  // 日英の section が揃っていても、ルートの ja を en にすると失敗する (#367)。
+  for (const name of ["index.html", "privacy/index.html", "404.html"]) {
+    const english = files[name].replace('<html lang="ja">', '<html lang="en">');
+    assert.deepEqual(check(t, { ...files, [name]: english }, {}), {
+      count: 3,
+      broken: [{ source: name, expected: '<html lang="ja">' }],
+    });
+  }
+
   // 404.html だけが消えた成果物は、ファイル名を挙げて失敗する (#304)。
   const { "404.html": _, ...without404 } = files;
   assert.deepEqual(check(t, without404, {}), {
@@ -1120,6 +1135,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
 // robots の meta タグだけを本番と同じ既定値で検査する (#299)。
 const robotsRequired = {
   requirePrivacyLink: false,
+  requireRootLang: false,
   requireLangSections: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -1344,6 +1360,7 @@ test("robots.txt が直接案内する XML でないサイトマップは報告�
 // 問い合わせリンクだけを本番と同じ既定値で検査する (#306)。
 const contactRequired = {
   requirePrivacyLink: false,
+  requireRootLang: false,
   requireLangSections: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -1432,6 +1449,7 @@ for (const [name, ja, en, missing] of [
 const langRequired = {
   requirePolicyItems: false,
   requirePrivacyLink: false,
+  requireRootLang: false,
   requirePolicyDate: false,
   requireIcons: false,
   requireCanonical: false,
