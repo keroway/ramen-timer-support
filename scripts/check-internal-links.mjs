@@ -28,7 +28,8 @@
 // プライバシーポリシーに本文を持つ日英両方の言語セクションがあることも検証する (#311)。
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
 // 404 ページにも同じ導線があることを検証する (#347)。404 の導線は深い URL で
-// 表示されても遷移できるものに限る (#382)。
+// 表示されても遷移できるものに限る (#382)。404 の CSS とアイコンの参照も、
+// 深い URL で解決して検証する (#386)。
 // 404 ページにはサポートトップ (/) へ戻る導線があることも検証する (#374)。
 // プライバシーポリシーに最終更新日を表示する <time> があること (#318) と、その表示テキストが
 // datetime と一致すること (#329) も検証する。
@@ -1005,6 +1006,12 @@ export function checkInternalLinks(
       broken.push({ source, expected: "最終更新日の <time datetime>" });
     }
     const resolveFrom = baseUrl(base, pageUrl);
+    // 404 は任意の URL で表示されるので、導線と CSS・アイコンは深いパスを基準に
+    // 解決する (#374, #382, #386)。
+    const displayFrom =
+      source === "404.html"
+        ? baseUrl(base, new URL("/x".repeat(32), siteOrigin))
+        : resolveFrom;
     if (
       requireSkipLink &&
       !usableSkipTargets.some(
@@ -1117,23 +1124,17 @@ export function checkInternalLinks(
       if (hasTarget(ids, href)) continue;
       broken.push({ source, href, expected: `id="${href.slice(1)}"` });
     }
-    // 404 は任意の URL で表示されるので、導線は深いパスを基準に解決する
-    // (#374, #382)。
-    const navigateFrom =
-      source === "404.html"
-        ? baseUrl(base, new URL("/x".repeat(32), siteOrigin))
-        : resolveFrom;
     if (
       requirePrivacyLink &&
       PRIVACY_LINK_PAGES.has(source) &&
-      !usableLinks.some((h) => isPrivacyLink(siteOrigin, navigateFrom, h))
+      !usableLinks.some((h) => isPrivacyLink(siteOrigin, displayFrom, h))
     ) {
       broken.push({ source, expected: "/privacy/ へのリンク" });
     }
     if (
       requireHomeLink &&
       source === "404.html" &&
-      !usableLinks.some((h) => isHomeLink(siteOrigin, navigateFrom, h))
+      !usableLinks.some((h) => isHomeLink(siteOrigin, displayFrom, h))
     ) {
       broken.push({ source, expected: "サポートトップ (/) へのリンク" });
     }
@@ -1146,7 +1147,7 @@ export function checkInternalLinks(
         rel === "stylesheet" &&
         // 代替スタイルシートは選択するまで適用されない (HTML Standard) (#361)。
         !rels.includes("alternate") &&
-        isOwnCss(siteOrigin, resolveFrom, href)
+        isOwnCss(siteOrigin, displayFrom, href)
     );
     if (requireStylesheet && !hasOwnStylesheet) {
       broken.push({ source, expected: "同一オリジンのスタイルシート" });
@@ -1157,8 +1158,8 @@ export function checkInternalLinks(
         ({ rels, href, inert }) =>
           !inert &&
           rels.includes(required) &&
-          URL.canParse(href, resolveFrom) &&
-          new URL(href, resolveFrom).origin === siteOrigin
+          URL.canParse(href, displayFrom) &&
+          new URL(href, displayFrom).origin === siteOrigin
       );
       if (hasIcon) continue;
       broken.push({
@@ -1167,15 +1168,15 @@ export function checkInternalLinks(
       });
     }
     for (const { rel, rels, href, sizes } of assets) {
-      const missing = missingFile(distDir, siteOrigin, resolveFrom, href);
+      const missing = missingFile(distDir, siteOrigin, displayFrom, href);
       if (missing !== null) {
         broken.push({ source, rel, href, expected: missing });
         continue;
       }
       if (rel === "stylesheet") {
         if (
-          isOwnCss(siteOrigin, resolveFrom, href) &&
-          isEmptyCss(distDir, resolveFrom, href)
+          isOwnCss(siteOrigin, displayFrom, href) &&
+          isEmptyCss(distDir, displayFrom, href)
         ) {
           const expected = "CSS の内容";
           broken.push({ source, rel, href, badContent: true, expected });
@@ -1185,7 +1186,7 @@ export function checkInternalLinks(
       const expected = wrongIconFile(
         distDir,
         siteOrigin,
-        resolveFrom,
+        displayFrom,
         rels,
         href,
         sizes

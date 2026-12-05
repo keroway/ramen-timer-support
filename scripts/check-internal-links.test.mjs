@@ -1787,6 +1787,31 @@ for (const [name, page, ok] of [
   });
 }
 
+for (const [rel, name, body] of [
+  ["stylesheet", "a.css", CSS],
+  ["icon", "favicon.svg", SVG],
+  ["apple-touch-icon", "apple-touch-icon.png", PNG],
+]) {
+  test(`404 のページ相対の ${rel} は失敗する (#386)`, (t) => {
+    const files = {
+      "404.html": `<link rel="${rel}" href="${name}">`,
+      [name]: body,
+    };
+    const { broken } = check(t, files);
+    assert.equal(broken.length, 1);
+    assert.equal(broken[0].href, name);
+    assert.ok(broken[0].expected.endsWith(`/x/${name}`), broken[0].expected);
+  });
+
+  test(`404 のルート相対の ${rel} は通る (#386)`, (t) => {
+    const files = {
+      "404.html": `<link rel="${rel}" href="/${name}">`,
+      [name]: body,
+    };
+    assert.deepEqual(check(t, files).broken, []);
+  });
+}
+
 test("inert のリンクの他に操作できる導線があれば通る (#328)", (t) => {
   const page = `<a inert href="/privacy">x</a><div inert>${toPrivacy}</div>${toPrivacy}`;
   const files = { "index.html": page, "privacy/index.html": "" };
