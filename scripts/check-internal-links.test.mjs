@@ -938,6 +938,11 @@ test("トップの canonical と og:url が別ページを指すと失敗する 
 const langSection = (lang, body = "<p>本文</p>") =>
   `<section lang="${lang}"><h2>見出し</h2>${body}</section>`;
 
+// 番号付きの項目 1〜7。overrides で項目ごとの HTML を差し替える (#356)。
+const policyItem = (n) => `<h3>${n}. 項目</h3><p>本文</p>`;
+const policyItems = (overrides = {}) =>
+  [1, 2, 3, 4, 5, 6, 7].map((n) => overrides[n] ?? policyItem(n)).join("");
+
 const policyDate =
   '<p>最終更新: <time datetime="2026-06-07">2026-06-07</time></p>';
 
@@ -948,7 +953,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
     "a.css": "",
     "404.html": `${page}<meta name="robots" content="noindex">${links("/privacy")}`,
     "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
-    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", mail)}${langSection("en", mail)}`,
+    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
@@ -1241,6 +1246,7 @@ for (const [name, page] of [
 const policyContactRequired = {
   ...contactRequired,
   requireLangSections: true,
+  requirePolicyItems: false,
 };
 const otherMail = links("mailto:support@example.invalid");
 const missingContact = (lang) => ({
@@ -1275,6 +1281,7 @@ for (const [name, ja, en, missing] of [
 
 // 言語セクションだけを本番と同じ既定値で検査する (#311)。
 const langRequired = {
+  requirePolicyItems: false,
   requirePrivacyLink: false,
   requirePolicyDate: false,
   requireIcons: false,
@@ -1331,6 +1338,44 @@ for (const body of ["&nbsp;text&nbsp;", "&amp;", "&#x41;"]) {
     const result = check(t, { "privacy/index.html": page }, langRequired);
     assert.deepEqual(result, { count: 1, broken: [] });
   });
+}
+
+// 言語セクション内の項目を本番と同じ既定値で検査する (#356)。
+const itemsRequired = { ...langRequired, requirePolicyItems: true };
+const missingItem = (lang, n) => ({
+  source: "privacy/index.html",
+  expected: `<section lang="${lang}"> の項目 ${n} の見出し (h3) と本文`,
+});
+
+test("日英とも項目 1〜7 が揃っていれば通る (#356)", (t) => {
+  const items = policyItems({
+    1: "<h3><span>1.</span> 項目</h3><h4>小見出し</h4><ul><li>本文</li></ul>",
+  });
+  const page = `${langSection("ja", items)}${langSection("en", items)}`;
+  const result = check(t, { "privacy/index.html": page }, itemsRequired);
+  assert.deepEqual(result.broken, []);
+});
+
+for (const [name, item] of [
+  ["削除した", ""],
+  ["見出しだけにした", "<h3>1. 項目</h3>"],
+  ["本文だけにした", "<p>本文</p>"],
+  ["本文を hidden にした", "<h3>1. 項目</h3><p hidden>本文</p>"],
+  ["見出しを hidden にした", "<h3 hidden>1. 項目</h3><p>本文</p>"],
+  ["template に入れた", `<template>${policyItem(1)}</template>`],
+]) {
+  for (const [lang, other] of [
+    ["ja", "en"],
+    ["en", "ja"],
+  ]) {
+    test(`${lang} の項目 1 を${name}ポリシーは失敗する (#356)`, (t) => {
+      const page = `${langSection(lang, policyItems({ 1: item }))}${langSection(other, policyItems())}`;
+      const files = { "privacy/index.html": page };
+      assert.deepEqual(check(t, files, itemsRequired).broken, [
+        missingItem(lang, 1),
+      ]);
+    });
+  }
 }
 
 // プライバシーポリシーへの導線だけを本番と同じ既定値で検査する (#312)。

@@ -33,6 +33,8 @@
 // 検証する (#334)。
 // robots.txt の全クローラ向け規則が / と /privacy/ を拒否しないことも検証する
 // (#346)。
+// 日英それぞれの言語セクションに、番号付き (1〜7) の h3 見出しと本文を持つ項目が
+// 揃っていることも検証する (#356)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -58,6 +60,8 @@ const NOINDEX_PAGES = new Map([
 const PRIVACY_LINK_PAGES = new Set(["index.html", "404.html"]);
 // プライバシーポリシーに必須の言語セクション (日英併記)。
 const POLICY_LANGS = ["ja", "en"];
+// 各言語セクションに必須の項目の番号 (見出し 1〜7) (#356)。
+const POLICY_ITEMS = ["1", "2", "3", "4", "5", "6", "7"];
 // canonical と og:url がページ自身の URL を指すべきページ。
 const CANONICAL_PAGES = new Set(["index.html", "privacy/index.html"]);
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
@@ -200,6 +204,11 @@ export function findLinks(html) {
   const contactLangs = new Set();
   let section;
   let inHeading = false;
+  // 本文を持つ項目の "言語:番号" (#356)。item は直前の番号付き h3 の番号、
+  // itemHeading は読み取り中の h3 の表示テキスト。
+  const bodyItems = new Set();
+  let item;
+  let itemHeading;
   let textStart = 0;
   // 日付の datetime と同じテキストを表示する <time> があるか (#318, #329)。
   let hasDate = false;
@@ -227,6 +236,10 @@ export function findLinks(html) {
       hasVisibleText(html.slice(textStart, index))
     ) {
       bodyLangs.add(section.lang);
+      if (item !== undefined) bodyItems.add(`${section.lang}:${item}`);
+    }
+    if (itemHeading !== undefined && templateDepth === 0 && !hidden.inside()) {
+      itemHeading += html.slice(textStart, index);
     }
     textStart = index + match[0].length;
     const end = groups.end?.toLowerCase();
@@ -237,9 +250,16 @@ export function findLinks(html) {
     }
     if (templateDepth === 0 && end !== undefined) {
       if (/^h[1-6]$/.test(end)) inHeading = false;
+      if (end === "h3" && itemHeading !== undefined) {
+        item = /^\s*(\d+)\./.exec(itemHeading)?.[1];
+        itemHeading = undefined;
+      }
       if (section && end === "section") {
         section.depth -= 1;
-        if (section.depth === 0) section = undefined;
+        if (section.depth === 0) {
+          section = undefined;
+          item = undefined;
+        }
       }
     }
     const tag = groups.tag?.toLowerCase();
@@ -266,6 +286,11 @@ export function findLinks(html) {
     // <br> は表示を分断する。
     if (time && shown && tag === "br") time.text += "\n";
     if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
+    // h4 以下は項目内の小見出しなので、項目は区切らない。
+    if (!inert && /^h[1-3]$/.test(tag)) {
+      item = undefined;
+      itemHeading = shown && tag === "h3" ? "" : undefined;
+    }
     if (!inert && tag === "section") {
       if (section) section.depth += 1;
       else if (attrs.has("lang") && !inHidden && !attrs.has("hidden")) {
@@ -362,6 +387,7 @@ export function findLinks(html) {
     ogUrls,
     assets,
     bodyLangs,
+    bodyItems,
     contactLangs,
     hasDate,
   };
@@ -772,6 +798,7 @@ export function checkInternalLinks(
     requireCanonical = true,
     requireContactLink = true,
     requireLangSections = true,
+    requirePolicyItems = true,
     requirePrivacyLink = true,
     requirePolicyDate = true,
     requireIcons = true,
@@ -802,6 +829,7 @@ export function checkInternalLinks(
       ogUrls,
       assets,
       bodyLangs,
+      bodyItems,
       contactLangs,
       hasDate,
     } = findLinks(readFileSync(file, "utf8"));
@@ -833,6 +861,22 @@ export function checkInternalLinks(
           source,
           expected: `本文を持つ <section lang="${lang}">`,
         });
+      }
+    }
+    // セクション自体の欠落は上で報告するので、本文がある言語の項目だけを見る。
+    if (
+      requireLangSections &&
+      requirePolicyItems &&
+      source === "privacy/index.html"
+    ) {
+      for (const lang of POLICY_LANGS.filter((l) => bodyLangs.has(l))) {
+        for (const number of POLICY_ITEMS) {
+          if (bodyItems.has(`${lang}:${number}`)) continue;
+          broken.push({
+            source,
+            expected: `<section lang="${lang}"> の項目 ${number} の見出し (h3) と本文`,
+          });
+        }
       }
     }
     // 言語ごとの窓口は、言語セクションと問い合わせ先の両方が必須のときに検査する。
