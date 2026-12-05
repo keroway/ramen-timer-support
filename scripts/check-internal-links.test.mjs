@@ -1246,6 +1246,19 @@ for (const [name, date] of [
     "datetime と違う日付表示にした (#329)",
     '<time datetime="2026-06-07">2026-06-06</time>',
   ],
+  [
+    "存在しない日にした (#342)",
+    '<time datetime="2026-02-30">2026-02-30</time>',
+  ],
+  [
+    "存在しない月にした (#342)",
+    '<time datetime="2026-13-01">2026-13-01</time>',
+  ],
+  ["0 日にした (#342)", '<time datetime="2026-06-00">2026-06-00</time>'],
+  [
+    "通常年の 2 月 29 日にした (#342)",
+    '<time datetime="2026-02-29">2026-02-29</time>',
+  ],
   ["hidden にした", `<div hidden>${policyDate}</div>`],
   ["template に入れた", `<template>${policyDate}</template>`],
   [
@@ -1280,6 +1293,12 @@ for (const [name, date] of [
     ]);
   });
 }
+
+test("うるう年の 2 月 29 日の最終更新日は通る (#342)", (t) => {
+  const date = '<time datetime="2028-02-29">2028-02-29</time>';
+  const files = { "privacy/index.html": `${date}${bothLangs}` };
+  assert.deepEqual(check(t, files, dateRequired).broken, []);
+});
 
 for (const [name, inner] of [
   ["span で囲んだ", "<span>2026-06-07</span>"],
