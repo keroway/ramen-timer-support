@@ -1191,6 +1191,27 @@ for (const [name, date] of [
   ],
   ["hidden にした", `<div hidden>${policyDate}</div>`],
   ["template に入れた", `<template>${policyDate}</template>`],
+  [
+    "hidden の span で隠した (#336)",
+    '<time datetime="2026-06-07"><span hidden>2026-06-07</span></time>',
+  ],
+  [
+    "template の中だけに書いた (#336)",
+    '<time datetime="2026-06-07"><template>2026-06-07</template></time>',
+  ],
+  [
+    "空の span にした (#336)",
+    '<time datetime="2026-06-07"><span></span></time>',
+  ],
+  [
+    "span 内で違う日付にした (#336)",
+    '<time datetime="2026-06-07"><span>2026-06-06</span></time>',
+  ],
+  ["br で分断した (#336)", '<time datetime="2026-06-07">2026-06-<br>07</time>'],
+  [
+    "閉じずに残した (#336)",
+    '<time datetime="2026-06-07"><span>2026-06-07</span>',
+  ],
 ]) {
   test(`最終更新日を${name}ポリシーは失敗する (#318)`, (t) => {
     const files = { "privacy/index.html": `${date}${bothLangs}` };
@@ -1200,6 +1221,19 @@ for (const [name, date] of [
         expected: "最終更新日の <time datetime>",
       },
     ]);
+  });
+}
+
+for (const [name, inner] of [
+  ["span で囲んだ", "<span>2026-06-07</span>"],
+  ["複数の要素に分けた", "<span>2026</span>-<b>06</b>-07"],
+  ["隠れた補足を持つ", "2026-06-07<span hidden>旧版</span>"],
+  ["入れ子の time で囲んだ", "<time>2026</time>-06-07"],
+]) {
+  test(`表示が datetime と一致する${name}最終更新日は通る (#336)`, (t) => {
+    const date = `<time datetime="2026-06-07">${inner}</time>`;
+    const files = { "privacy/index.html": `${date}${bothLangs}` };
+    assert.deepEqual(check(t, files, dateRequired).broken, []);
   });
 }
 
