@@ -27,6 +27,8 @@
 // リンクがあることも検証する (#340)。
 // 各ページに同一オリジンの rel=icon と apple-touch-icon の link があることも
 // 検証する (#334)。
+// robots.txt の全クローラ向け規則が / と /privacy/ を拒否しないことも検証する
+// (#346)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -599,10 +601,67 @@ function isOwnCss(siteOrigin, baseHref, href) {
   return origin === siteOrigin && pathname.endsWith(".css");
 }
 
+// robots.txt の User-agent: * 向けの allow / disallow 規則。同じ指定のグループは
+// 結合し、空の値は規則にしない (RFC 9309 §2.2)。
+function wildcardRules(text) {
+  const rules = [];
+  let agents = [];
+  let inRules = false;
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    const match = /^([^:]*):(.*)$/.exec(line.replace(/#.*/, ""));
+    if (match === null) continue;
+    const key = match[1].trim().toLowerCase();
+    const value = match[2].trim();
+    if (key === "user-agent") {
+      if (inRules) agents = [];
+      inRules = false;
+      agents.push(value);
+    } else if (key === "allow" || key === "disallow") {
+      inRules = true;
+      if (value !== "" && agents.includes("*")) {
+        rules.push({ allow: key === "allow", path: value });
+      }
+    }
+  }
+  return rules;
+}
+
+// "*" は任意の文字列、末尾の "$" はパスの終端 (RFC 9309 §2.2.3)。
+function matchesRule(pattern, path) {
+  const anchored = pattern.endsWith("$");
+  const source = (anchored ? pattern.slice(0, -1) : pattern)
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*");
+  return new RegExp(`^${source}${anchored ? "$" : ""}`).test(path);
+}
+
+// 必須ページのクロールが全クローラ向けの規則で拒否されていないか (#346)。
+// 最も長く一致する規則が勝ち、同じ長さなら allow が勝つ (RFC 9309 §2.2.2)。
+function blockedPages(distDir) {
+  const robots = join(distDir, "robots.txt");
+  if (!isFile(robots)) return [];
+  const rules = wildcardRules(readFileSync(robots, "utf8"));
+  return REQUIRED_PAGES.flatMap((page) => {
+    const [winner] = rules
+      .filter(({ path }) => matchesRule(path, page))
+      .sort((a, b) => b.path.length - a.path.length || b.allow - a.allow);
+    if (winner === undefined || winner.allow) return [];
+    return [
+      {
+        source: "robots.txt",
+        disallow: winner.path,
+        expected: `${page} のクロール許可`,
+      },
+    ];
+  });
+}
+
 // 戻り値は { count: 検査した HTML 数,broken: [{ source, href, expected }] }。
 // サイトマップの欠落は { source, sitemap, expected }、
 // robots.txt の宣言自体の欠落は { source: "robots.txt", expected }。
 // XML として読めないサイトマップは { source, expected }。
+// 必須ページのクロール拒否は { source: "robots.txt", disallow, expected }。
 // 404.html ファイル自体の欠落も { source, expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
@@ -776,6 +835,7 @@ export function checkInternalLinks(
     broken.push({ source: "404.html", expected: "404.html ファイル" });
   }
   broken.push(...brokenSitemaps(distDir, siteOrigin, requireSitemap));
+  broken.push(...blockedPages(distDir));
   return { count, broken };
 }
 
@@ -785,7 +845,8 @@ function main() {
     console.error("dist/ に HTML がありません。先に build を実行してください");
     process.exit(1);
   }
-  for (const { source, rel, href, ogImage, sitemap, expected } of broken) {
+  for (const entry of broken) {
+    const { source, rel, href, ogImage, sitemap, disallow, expected } = entry;
     let ref = `リンク切れ href="${href}"`;
     if (href === undefined) ref = "必須要素の不備";
     if (source.endsWith(".xml")) ref = "サイトマップの内容の不備";
@@ -795,6 +856,7 @@ function main() {
       ref = `og:image の参照先の不備 content="${ogImage}"`;
     }
     if (sitemap !== undefined) ref = `サイトマップの参照切れ "${sitemap}"`;
+    if (disallow !== undefined) ref = `クロール拒否 "Disallow: ${disallow}"`;
     console.error(`dist/${source}: ${ref} (欠落: ${expected})`);
   }
   if (broken.length > 0) process.exit(1);
