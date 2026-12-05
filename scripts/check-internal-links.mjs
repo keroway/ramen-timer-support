@@ -4,6 +4,7 @@
 // クエリの中身は検証しない。フラグメントはスキップリンク (class="skip-link" の
 // href="#...") だけ、同じページに対応する id があることを検証する (#265)。
 // 各ページに <main> へ遷移するスキップリンクがあることも検証する (#271)。
+// そのリンクは同じページ内に遷移し、Tab で選べる必要がある (#350)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
 // そのファイルが画像であることも検証する (#341)。
 // 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
@@ -69,6 +70,9 @@ const VOID_TAGS = new Set(
   "area base br col embed hr img input link meta source track wbr".split(" ")
 );
 
+// HTML Standard の整数の解析規則で負になる値 ("-0" は 0)。
+const NEGATIVE_INTEGER = /^[\t\n\f\r ]*-0*[1-9]/;
+
 // media の全クエリが印刷向けか not all なら、画面にはスタイルが適用されない
 // (#293, #300)。
 function neverMatchesScreen(media) {
@@ -120,6 +124,14 @@ function isContactMailto(href) {
   } catch {
     return false;
   }
+}
+
+// base を適用した解決先が、表示中の文書内にとどまるか (#350)。
+function isSamePage(pageUrl, baseHref, href) {
+  if (!URL.canParse(href, baseHref)) return false;
+  const url = new URL(href, baseHref);
+  url.hash = "";
+  return url.href === pageUrl.href;
 }
 
 // 同一オリジンのプライバシーポリシーへ遷移するリンクか (#312)。
@@ -298,7 +310,8 @@ export function findLinks(html) {
     const href = attrs.get("href");
     if (href === undefined) continue;
     if (tag === "base") {
-      base ??= href;
+      // template の中の base は文書の base URL にならない。
+      if (!inert) base ??= href;
       continue;
     }
     links.push(href);
@@ -321,8 +334,13 @@ export function findLinks(html) {
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
       // area は void なので、自身の hidden / inert も併せて見る。
+      // 負の tabindex のリンクは Tab の順次フォーカスで選べない (#350)。
       const unusable =
-        inHidden || inInert || attrs.has("hidden") || attrs.has("inert");
+        inHidden ||
+        inInert ||
+        attrs.has("hidden") ||
+        attrs.has("inert") ||
+        NEGATIVE_INTEGER.test(attrs.get("tabindex") ?? "");
       if (!unusable) usableSkipTargets.push(href);
     }
   }
@@ -742,9 +760,12 @@ export function checkInternalLinks(
     if (requirePolicyDate && source === "privacy/index.html" && !hasDate) {
       broken.push({ source, expected: "最終更新日の <time datetime>" });
     }
+    const resolveFrom = baseUrl(base, pageUrl);
     if (
       requireSkipLink &&
-      !usableSkipTargets.some((h) => hasTarget(mainIds, h))
+      !usableSkipTargets.some(
+        (h) => isSamePage(pageUrl, resolveFrom, h) && hasTarget(mainIds, h)
+      )
     ) {
       broken.push({ source, expected: "<main> へのスキップリンク" });
     }
@@ -812,7 +833,6 @@ export function checkInternalLinks(
       if (hasTarget(ids, href)) continue;
       broken.push({ source, href, expected: `id="${href.slice(1)}"` });
     }
-    const resolveFrom = baseUrl(base, pageUrl);
     if (
       requirePrivacyLink &&
       PRIVACY_LINK_PAGES.has(source) &&
