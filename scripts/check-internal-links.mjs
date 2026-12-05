@@ -118,7 +118,7 @@ function trackSubtree(name) {
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
-  // links のうち template の中身でも hidden でもないもの (#312)。
+  // links のうち template の中身でも hidden でも inert でもないもの (#312, #328)。
   const usableLinks = [];
   // template の中身でも hidden でも inert でもない公式窓口宛てのリンクがあるか
   // (#306, #322)。
@@ -244,12 +244,17 @@ export function findLinks(html) {
       continue;
     }
     links.push(href);
-    if (!inert && !inHidden && !attrs.has("hidden")) {
+    // inert のリンクは操作できない。area は void なので自身の属性も見る
+    // (#322, #328)。
+    if (
+      !inert &&
+      !inHidden &&
+      !inInert &&
+      !attrs.has("hidden") &&
+      !attrs.has("inert")
+    ) {
       usableLinks.push(href);
-      // inert のリンクは操作できない。area は void なので自身の属性も見る (#322)。
-      if (!inInert && !attrs.has("inert")) {
-        hasContactLink ||= isContactMailto(href);
-      }
+      hasContactLink ||= isContactMailto(href);
     }
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
