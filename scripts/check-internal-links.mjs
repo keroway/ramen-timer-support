@@ -17,7 +17,7 @@
 // 各ページに同一オリジンの rel=stylesheet の link があることも検証する (#282)。
 // サイトマップは XML として読み、urlset の同一オリジンの <loc> が dist/ のページを
 // 指すことを検証する (#283)。要素はサイトマップの名前空間に属するものだけを
-// 数える (#324)。
+// 数える (#324)。掲載先の成果物は HTML に限る (#379)。
 // サイトマップ群に / と /privacy/ が掲載されていることも検証する (#286)。
 // noindex 必須の 404 ページが掲載されていないことも検証する (#352)。
 // 各ページに og:image の meta タグがあることも検証する (#292)。
@@ -728,6 +728,17 @@ function wrongIconFile(distDir, siteOrigin, pageUrl, rels, href, sizes) {
   return isSvg ? null : `${name} の SVG データ`;
 }
 
+// 同一オリジンの掲載先の成果物が HTML でないか (画像などはページではない) (#379)。
+// 実在を missingPage で確認した後に呼ぶ。
+function isNonHtmlTarget(distDir, siteOrigin, loc) {
+  const url = new URL(loc);
+  if (url.origin !== siteOrigin) return false;
+  const path = candidates(distDir, decodeURIComponent(url.pathname)).find(
+    isFile
+  );
+  return !path.endsWith(".html");
+}
+
 // urlset の <loc> (ページ URL) を照合し、同一オリジンの掲載先を listed に集める
 // (#283, #286)。
 function brokenPages(distDir, siteOrigin, source, root, listed) {
@@ -740,7 +751,9 @@ function brokenPages(distDir, siteOrigin, source, root, listed) {
     // 掲載先は完全な URL で書く (sitemaps.org) ので base なしで解釈する。
     const expected = missingPage(distDir, siteOrigin, undefined, loc);
     if (expected !== null) broken.push({ source, sitemap: loc, expected });
-    else if (isNoindexPage(distDir, siteOrigin, loc)) {
+    else if (isNonHtmlTarget(distDir, siteOrigin, loc)) {
+      broken.push({ source, sitemap: loc, expected: "HTML のページ" });
+    } else if (isNoindexPage(distDir, siteOrigin, loc)) {
       broken.push({
         source,
         sitemap: loc,
