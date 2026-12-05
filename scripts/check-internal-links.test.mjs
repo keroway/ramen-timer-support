@@ -1007,6 +1007,7 @@ for (const [rules, disallow, pages] of [
 for (const rules of [
   "User-agent: *\nAllow: /",
   "User-agent: *\nDisallow:",
+  "User-agent: *\nDisallow: / ",
   "User-agent: *\nDisallow: /\nAllow: /",
   "User-agent: *\nDisallow: /\nAllow: /$\nAllow: /privacy/",
   "User-agent: *\nDisallow: /private/\n# Disallow: /",

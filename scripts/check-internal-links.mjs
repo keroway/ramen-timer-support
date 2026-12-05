@@ -611,7 +611,8 @@ function wildcardRules(text) {
     const match = /^([^:]*):(.*)$/.exec(line.replace(/#.*/, ""));
     if (match === null) continue;
     const key = match[1].trim().toLowerCase();
-    const value = match[2].trim();
+    // 区切りの空白は SP と HTAB だけで、U+00A0 などは値の一部 (RFC 9309 §2.2)。
+    const value = match[2].replace(/^[ \t]+|[ \t]+$/g, "");
     if (key === "user-agent") {
       if (inRules) agents = [];
       inRules = false;
