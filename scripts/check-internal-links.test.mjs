@@ -28,6 +28,7 @@ const ORIGIN = "https://site.example";
 const lenient = {
   requirePrivacyLink: false,
   requireLangSections: false,
+  requirePolicyDate: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -116,6 +117,7 @@ test("main の id を改名すると参照元と欠落した id を報告する"
 const skipRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
+  requirePolicyDate: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -347,6 +349,7 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
 const ogRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
+  requirePolicyDate: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -424,6 +427,7 @@ test("共有 CSS が欠落していれば参照する全ページと欠落先を
 const stylesheetRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
+  requirePolicyDate: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -633,6 +637,7 @@ const missingDecl = {
 const sitemapRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
+  requirePolicyDate: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -650,6 +655,7 @@ const selfUrl = (url) => `${canonical(url)}${ogUrl(url)}`;
 const canonicalRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
+  requirePolicyDate: false,
   requireContactLink: false,
   requireNotFoundPage: false,
   requireRobots: false,
@@ -707,13 +713,16 @@ test("トップの canonical と og:url が別ページを指すと失敗する 
 const langSection = (lang, body = "<p>本文</p>") =>
   `<section lang="${lang}"><h2>見出し</h2>${body}</section>`;
 
+const policyDate =
+  '<p>最終更新: <time datetime="2026-06-07">2026-06-07</time></p>';
+
 test("本番の既定値で揃った成果物は通る", (t) => {
   const page = `${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>`;
   const files = {
     "a.css": "",
     "404.html": `${page}<meta name="robots" content="noindex">`,
     "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
-    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${langSection("ja")}${langSection("en")}`,
+    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja")}${langSection("en")}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
@@ -732,6 +741,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
 const robotsRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
+  requirePolicyDate: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -892,6 +902,7 @@ test("robots.txt が直接案内する XML でないサイトマップは報告�
 const contactRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
+  requirePolicyDate: false,
   requireCanonical: false,
   requireNotFoundPage: false,
   requireRobots: false,
@@ -934,6 +945,7 @@ for (const [name, page] of [
 // 言語セクションだけを本番と同じ既定値で検査する (#311)。
 const langRequired = {
   requirePrivacyLink: false,
+  requirePolicyDate: false,
   requireCanonical: false,
   requireContactLink: false,
   requireNotFoundPage: false,
@@ -1007,6 +1019,35 @@ for (const [name, page] of [
     const files = { "index.html": page, "privacy/index.html": toPrivacy };
     assert.deepEqual(check(t, files, privacyRequired).broken, [
       { source: "index.html", expected: "/privacy/ へのリンク" },
+    ]);
+  });
+}
+
+// 最終更新日だけを本番と同じ既定値で検査する (#318)。
+const dateRequired = { ...langRequired, requireLangSections: true };
+dateRequired.requirePolicyDate = true;
+const bothLangs = `${langSection("ja")}${langSection("en")}`;
+
+test("日英の本文と最終更新日があれば通る (#318)", (t) => {
+  const files = { "privacy/index.html": `${policyDate}${bothLangs}` };
+  assert.deepEqual(check(t, files, dateRequired).broken, []);
+});
+
+for (const [name, date] of [
+  ["削除した", ""],
+  ["datetime をなくした", "<p><time>2026-06-07</time></p>"],
+  ["datetime が日付でない", '<time datetime="soon">soon</time>'],
+  ["表示テキストを空にした", '<time datetime="2026-06-07"> </time>'],
+  ["hidden にした", `<div hidden>${policyDate}</div>`],
+  ["template に入れた", `<template>${policyDate}</template>`],
+]) {
+  test(`最終更新日を${name}ポリシーは失敗する (#318)`, (t) => {
+    const files = { "privacy/index.html": `${date}${bothLangs}` };
+    assert.deepEqual(check(t, files, dateRequired).broken, [
+      {
+        source: "privacy/index.html",
+        expected: "最終更新日の <time datetime>",
+      },
     ]);
   });
 }

@@ -19,6 +19,7 @@
 // トップに公式窓口宛ての mailto: 問い合わせリンクがあることも検証する (#306, #310)。
 // プライバシーポリシーに本文を持つ日英両方の言語セクションがあることも検証する (#311)。
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
+// プライバシーポリシーに最終更新日を表示する <time> があることも検証する (#318)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -144,9 +145,14 @@ export function findLinks(html) {
   let section;
   let inHeading = false;
   let textStart = 0;
+  // 日付の datetime とテキストを持つ、表示される <time> があるか (#318)。
+  let hasDate = false;
+  let inDate = false;
   for (const match of html.matchAll(TOKEN)) {
     const { groups, index } = match;
     // 直前のトークンとの間のテキスト。コメントや script 等はトークンなので含まない。
+    if (inDate) hasDate ||= html.slice(textStart, index).trim() !== "";
+    inDate = false;
     if (
       section &&
       !inHeading &&
@@ -182,6 +188,9 @@ export function findLinks(html) {
     if (!inert) {
       hidden.open(tag, attrs);
       inertAttr.open(tag, attrs);
+    }
+    if (!inert && tag === "time" && !inHidden && !attrs.has("hidden")) {
+      inDate = /^\d{4}-\d{2}-\d{2}$/.test(attrs.get("datetime") ?? "");
     }
     if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
     if (!inert && tag === "section") {
@@ -262,6 +271,7 @@ export function findLinks(html) {
     ogUrls,
     assets,
     bodyLangs,
+    hasDate,
   };
 }
 
@@ -507,6 +517,7 @@ export function checkInternalLinks(
     requireContactLink = true,
     requireLangSections = true,
     requirePrivacyLink = true,
+    requirePolicyDate = true,
   } = {}
 ) {
   const broken = [];
@@ -534,7 +545,11 @@ export function checkInternalLinks(
       ogUrls,
       assets,
       bodyLangs,
+      hasDate,
     } = findLinks(readFileSync(file, "utf8"));
+    if (requirePolicyDate && source === "privacy/index.html" && !hasDate) {
+      broken.push({ source, expected: "最終更新日の <time datetime>" });
+    }
     if (
       requireSkipLink &&
       !usableSkipTargets.some((h) => hasTarget(mainIds, h))
