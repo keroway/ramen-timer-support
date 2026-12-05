@@ -860,11 +860,24 @@ function wildcardRules(text) {
     } else if (key === "allow" || key === "disallow") {
       inRules = true;
       if (value !== "" && agents.includes("*")) {
-        rules.push({ allow: key === "allow", path: value });
+        rules.push({
+          allow: key === "allow",
+          path: value,
+          pattern: decodeUnreserved(value),
+        });
       }
     }
   }
   return rules;
+}
+
+// 非予約 ASCII のパーセント符号化は元の文字と同じ扱いにする (RFC 9309 §2.2.2)。
+// 予約文字 (%2A、%24、%2F など) は復号せず、パターンの特殊文字と区別する。
+function decodeUnreserved(value) {
+  return value.replace(/%([0-9a-f]{2})/gi, (encoded, hex) => {
+    const char = String.fromCharCode(Number.parseInt(hex, 16));
+    return /[A-Za-z0-9._~-]/.test(char) ? char : encoded;
+  });
 }
 
 // "*" は任意の文字列、末尾の "$" はパスの終端 (RFC 9309 §2.2.3)。
@@ -885,8 +898,8 @@ function blockedPages(distDir) {
   const rules = wildcardRules(readFileSync(robots, "utf8"));
   return REQUIRED_PAGES.flatMap((page) => {
     const [winner] = rules
-      .filter(({ path }) => matchesRule(path, page))
-      .sort((a, b) => b.path.length - a.path.length || b.allow - a.allow);
+      .filter(({ pattern }) => matchesRule(pattern, page))
+      .sort((a, b) => b.pattern.length - a.pattern.length || b.allow - a.allow);
     if (winner === undefined || winner.allow) return [];
     return [
       {
