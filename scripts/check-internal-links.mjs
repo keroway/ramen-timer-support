@@ -92,6 +92,14 @@ function hasVisibleText(text) {
 
 // mailto: の宛先に公式窓口が含まれるか (#306, #310)。ドメインは大文字小文字を
 // 区別せず、ローカル部は区別する (RFC 5321 §2.4)。
+// 実在する暦日の YYYY-MM-DD か (#342)。Date は 2 月 30 日などを翌月へ繰り上げるので
+// 往復させて照合する。
+function isCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
 function isContactMailto(href) {
   const match = /^\s*mailto:([^?#]*)/i.exec(href);
   if (match === null) return false;
@@ -231,7 +239,7 @@ export function findLinks(html) {
     if (time && !inert && tag === "time") time.depth += 1;
     else if (shown && tag === "time") {
       const date = attrs.get("datetime") ?? "";
-      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      if (isCalendarDate(date)) {
         time = { date, text: "", depth: 1 };
       }
     }
