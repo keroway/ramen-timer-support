@@ -34,7 +34,8 @@
 // 各ページに同一オリジンの rel=icon と apple-touch-icon の link があることも
 // 検証する (#334)。
 // 同一オリジンの rel=icon の参照先は SVG、apple-touch-icon の参照先は読み取れる
-// PNG であることも検証する (#357)。
+// PNG であることも検証する (#357)。apple-touch-icon に sizes があれば実寸と
+// 一致することも検証する (#366)。
 // robots.txt の全クローラ向け規則が / と /privacy/ を拒否しないことも検証する
 // (#346)。
 // 日英それぞれの言語セクションに、番号付き (1〜7) の h3 見出しと本文を持つ項目が
@@ -350,7 +351,10 @@ export function findLinks(html) {
       if (!inert && rels.includes("canonical")) canonicals.push(href);
       // disabled の stylesheet は読み込まれない (HTML Standard, link 要素) (#316)。
       const disabled = attrs.has("disabled");
-      if (rel) assets.push({ rel, rels, href, inert, offScreen, disabled });
+      const sizes = attrs.get("sizes");
+      if (rel) {
+        assets.push({ rel, rels, href, sizes, inert, offScreen, disabled });
+      }
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = attrs.get("href");
@@ -676,14 +680,22 @@ function isNoindexPage(distDir, siteOrigin, loc) {
 
 // 同一オリジンのアイコンが、拡張子ではなく内容で rel ごとの形式か (#357)。
 // favicon は SVG、Apple Touch Icon は PNG だけをサポートする。実在の確認は
-// missingFile が先に行う。戻り値は不備の内容。外部オリジンか正しい形式なら null。
-function wrongIconFile(distDir, siteOrigin, pageUrl, rels, href) {
+// missingFile が先に行う。Apple Touch Icon に sizes があれば、PNG の実寸と一致する
+// ことも確認する (#366)。戻り値は不備の内容。外部オリジンか問題がなければ null。
+function wrongIconFile(distDir, siteOrigin, pageUrl, rels, href, sizes) {
   const url = new URL(href, pageUrl);
   if (url.origin !== siteOrigin) return null;
   const path = join(distDir, decodeURIComponent(url.pathname));
   const name = relative(distDir, path).split(sep).join("/");
   if (rels.includes("apple-touch-icon")) {
-    return isReadablePng(readFileSync(path)) ? null : `${name} の PNG データ`;
+    const png = readFileSync(path);
+    if (!isReadablePng(png)) return `${name} の PNG データ`;
+    if (sizes === undefined) return null;
+    // 寸法は IHDR の先頭 8 バイト。sizes の "x" は大文字も使える (HTML Standard)。
+    const actual = `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`;
+    return sizes.trim().toLowerCase() === actual
+      ? null
+      : `sizes="${actual}" (${name} の実寸。指定値は "${sizes}")`;
   }
   if (!rels.includes("icon")) return null;
   const root = parseXml(readFileSync(path, "utf8"));
@@ -1053,7 +1065,7 @@ export function checkInternalLinks(
         expected: `同一オリジンの rel="${required}" の link`,
       });
     }
-    for (const { rel, rels, href } of assets) {
+    for (const { rel, rels, href, sizes } of assets) {
       const missing = missingFile(distDir, siteOrigin, resolveFrom, href);
       if (missing !== null) {
         broken.push({ source, rel, href, expected: missing });
@@ -1065,7 +1077,8 @@ export function checkInternalLinks(
         siteOrigin,
         resolveFrom,
         rels,
-        href
+        href,
+        sizes
       );
       if (expected !== null) {
         broken.push({ source, rel, href, badIcon: true, expected });
