@@ -1066,6 +1066,8 @@ for (const [name, page] of [
   ],
   ["template 内にしかリンクがない", `<template>${toPrivacy}</template>`],
   ["hidden 内にしかリンクがない", `<div hidden>${toPrivacy}</div>`],
+  ["リンク自身が inert の (#328)", '<a inert href="/privacy">x</a>'],
+  ["inert な祖先内にしかリンクがない (#328)", `<div inert>${toPrivacy}</div>`],
 ]) {
   test(`${name}トップは失敗する (#312)`, (t) => {
     const files = { "index.html": page, "privacy/index.html": toPrivacy };
@@ -1074,6 +1076,12 @@ for (const [name, page] of [
     ]);
   });
 }
+
+test("inert のリンクの他に操作できる導線があれば通る (#328)", (t) => {
+  const page = `<a inert href="/privacy">x</a><div inert>${toPrivacy}</div>${toPrivacy}`;
+  const files = { "index.html": page, "privacy/index.html": "" };
+  assert.deepEqual(check(t, files, privacyRequired).broken, []);
+});
 
 // 最終更新日だけを本番と同じ既定値で検査する (#318)。
 const dateRequired = { ...langRequired, requireLangSections: true };
