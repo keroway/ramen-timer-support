@@ -27,7 +27,8 @@
 // トップに公式窓口宛ての mailto: 問い合わせリンクがあることも検証する (#306, #310)。
 // プライバシーポリシーに本文を持つ日英両方の言語セクションがあることも検証する (#311)。
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
-// 404 ページにも同じ導線があることを検証する (#347)。
+// 404 ページにも同じ導線があることを検証する (#347)。404 の導線は深い URL で
+// 表示されても遷移できるものに限る (#382)。
 // 404 ページにはサポートトップ (/) へ戻る導線があることも検証する (#374)。
 // プライバシーポリシーに最終更新日を表示する <time> があること (#318) と、その表示テキストが
 // datetime と一致すること (#329) も検証する。
@@ -1115,25 +1116,23 @@ export function checkInternalLinks(
       if (hasTarget(ids, href)) continue;
       broken.push({ source, href, expected: `id="${href.slice(1)}"` });
     }
+    // 404 は任意の URL で表示されるので、導線は深いパスを基準に解決する
+    // (#374, #382)。
+    const navigateFrom =
+      source === "404.html"
+        ? baseUrl(base, new URL("/x".repeat(32), siteOrigin))
+        : resolveFrom;
     if (
       requirePrivacyLink &&
       PRIVACY_LINK_PAGES.has(source) &&
-      !usableLinks.some((h) => isPrivacyLink(siteOrigin, resolveFrom, h))
+      !usableLinks.some((h) => isPrivacyLink(siteOrigin, navigateFrom, h))
     ) {
       broken.push({ source, expected: "/privacy/ へのリンク" });
     }
     if (
       requireHomeLink &&
       source === "404.html" &&
-      // 404 は任意の URL で表示されるので、深いパスを基準にしても / に戻る
-      // リンクだけを数える。
-      !usableLinks.some((h) =>
-        isHomeLink(
-          siteOrigin,
-          baseUrl(base, new URL("/x".repeat(32), siteOrigin)),
-          h
-        )
-      )
+      !usableLinks.some((h) => isHomeLink(siteOrigin, navigateFrom, h))
     ) {
       broken.push({ source, expected: "サポートトップ (/) へのリンク" });
     }

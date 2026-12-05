@@ -1743,6 +1743,32 @@ test("404 に /privacy/ への導線があれば通る (#347)", (t) => {
   assert.deepEqual(check(t, files, privacyRequired).broken, []);
 });
 
+for (const [name, page, ok] of [
+  [
+    "ページ相対の privacy 2 件しかないと失敗する",
+    links("privacy", "privacy"),
+    false,
+  ],
+  ["ルート相対の /privacy は通る", links("/privacy", "/privacy"), true],
+  [
+    "base で基準を固定した相対リンクは通る",
+    `<base href="/">${links("privacy")}`,
+    true,
+  ],
+]) {
+  test(`404 は${name} (#382)`, (t) => {
+    const files = {
+      "index.html": toPrivacy,
+      "404.html": page,
+      "privacy/index.html": "",
+    };
+    assert.deepEqual(
+      check(t, files, privacyRequired).broken,
+      ok ? [] : [{ source: "404.html", expected: "/privacy/ へのリンク" }]
+    );
+  });
+}
+
 test("inert のリンクの他に操作できる導線があれば通る (#328)", (t) => {
   const page = `<a inert href="/privacy">x</a><div inert>${toPrivacy}</div>${toPrivacy}`;
   const files = { "index.html": page, "privacy/index.html": "" };
