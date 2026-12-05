@@ -10,7 +10,8 @@
 // robots.txt と同一オリジンの Sitemap 行があることも検証する (#277)。
 // 各ページに同一オリジンの rel=stylesheet の link があることも検証する (#282)。
 // サイトマップは XML として読み、urlset の同一オリジンの <loc> が dist/ のページを
-// 指すことを検証する (#283)。
+// 指すことを検証する (#283)。要素はサイトマップの名前空間に属するものだけを
+// 数える (#324)。
 // サイトマップ群に / と /privacy/ が掲載されていることも検証する (#286)。
 // 各ページに og:image の meta タグがあることも検証する (#292)。
 // カスタム 404 ページ (404.html) があることも検証する (#304)。
@@ -333,8 +334,12 @@ function missingFile(distDir, siteOrigin, pageUrl, content) {
 }
 
 const XML_TOKEN =
-  /<!--(?:(?!--)[\s\S])*-->|<\?[\s\S]*?\?>|<!\[CDATA\[(?<cdata>[\s\S]*?)\]\]>|<\/(?<close>[A-Za-z_:][\w.:-]*)\s*>|<(?<open>[A-Za-z_:][\w.:-]*)(?:\s+[A-Za-z_:][\w.:-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*(?<empty>\/?)>|(?<text>[^<]+)/y;
+  /<!--(?:(?!--)[\s\S])*-->|<\?[\s\S]*?\?>|<!\[CDATA\[(?<cdata>[\s\S]*?)\]\]>|<\/(?<close>[A-Za-z_:][\w.:-]*)\s*>|<(?<open>[A-Za-z_:][\w.:-]*)(?<attrs>(?:\s+[A-Za-z_:][\w.:-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(?<empty>\/?)>|(?<text>[^<]+)/y;
 const XML_ENTITY = /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([\da-fA-F]+));/g;
+// 既定の名前空間の宣言。他の属性値の中の "xmlns=" を拾わないよう属性順に読む。
+const XML_ATTR = /([A-Za-z_:][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// sitemaps.org のプロトコルが定める名前空間。
+const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 function decodeEntities(text) {
@@ -345,7 +350,8 @@ function decodeEntities(text) {
 }
 
 // サイトマップに必要な範囲の整形式チェック (DOCTYPE は非対応)。
-// 戻り値はルート要素 { name, children, text }。整形式でなければ null。
+// 戻り値はルート要素 { name, ns, children, text }。整形式でなければ null。
+// ns は既定の名前空間で、接頭辞付きの名前は解決しない。
 function parseXml(source) {
   // 先頭の BOM は読み飛ばす。
   const xml = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
@@ -355,10 +361,12 @@ function parseXml(source) {
   while (token.lastIndex < xml.length) {
     const match = token.exec(xml);
     if (match === null) return null;
-    const { cdata, close, open, empty, text } = match.groups;
+    const { cdata, close, open, attrs, empty, text } = match.groups;
     const parent = stack.at(-1);
     if (open !== undefined) {
-      const element = { name: open, children: [], text: "" };
+      const xmlns = [...attrs.matchAll(XML_ATTR)].find((a) => a[1] === "xmlns");
+      const ns = xmlns ? (xmlns[2] ?? xmlns[3]) : parent.ns;
+      const element = { name: open, ns, children: [], text: "" };
       parent.children.push(element);
       if (!empty) stack.push(element);
     } else if (close !== undefined) {
@@ -381,11 +389,17 @@ function parseXml(source) {
   return document.children[0];
 }
 
+function isSitemapElement(element, name) {
+  return element?.name === name && element.ns === SITEMAP_NS;
+}
+
 // root 直下の entry 要素が持つ <loc> の値。
 function locs(root, entry) {
   return root.children
-    .filter((child) => child.name === entry)
-    .flatMap((child) => child.children.filter((c) => c.name === "loc"))
+    .filter((child) => isSitemapElement(child, entry))
+    .flatMap((child) =>
+      child.children.filter((c) => isSitemapElement(c, "loc"))
+    )
     .map((loc) => loc.text.trim());
 }
 
@@ -462,11 +476,11 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
     const url = new URL(sitemap, robotsUrl);
     if (url.origin !== siteOrigin) continue;
     const { source, root } = readSitemap(distDir, url);
-    if (root?.name === "urlset") {
+    if (isSitemapElement(root, "urlset")) {
       broken.push(...brokenPages(distDir, siteOrigin, source, root, listed));
       continue;
     }
-    if (root?.name !== "sitemapindex") {
+    if (!isSitemapElement(root, "sitemapindex")) {
       broken.push({ source, expected: "XML の urlset か sitemapindex" });
       continue;
     }
@@ -479,7 +493,7 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
       const childUrl = new URL(loc, url);
       if (childUrl.origin !== siteOrigin) continue;
       const child = readSitemap(distDir, childUrl);
-      if (child.root?.name !== "urlset") {
+      if (!isSitemapElement(child.root, "urlset")) {
         broken.push({ source: child.source, expected: "XML の urlset" });
         continue;
       }
