@@ -631,7 +631,10 @@ function parseXml(source) {
     const { cdata, close, open, attrs, empty, text } = match.groups;
     const parent = stack.at(-1);
     if (open !== undefined) {
-      const xmlns = [...attrs.matchAll(XML_ATTR)].find((a) => a[1] === "xmlns");
+      const list = [...attrs.matchAll(XML_ATTR)];
+      // 同じ開始タグ内の同名属性は整形式でない (XML 1.0 の Unique Att Spec)。
+      if (new Set(list.map((a) => a[1])).size !== list.length) return null;
+      const xmlns = list.find((a) => a[1] === "xmlns");
       const ns = xmlns ? (xmlns[2] ?? xmlns[3]) : parent.ns;
       const element = { name: open, ns, children: [], text: "" };
       parent.children.push(element);

@@ -1039,6 +1039,23 @@ for (const [label, file, expected] of [
   });
 }
 
+for (const [label, file, expected] of [
+  ["sitemap index", "sitemap-index.xml", "XML の urlset か sitemapindex"],
+  ["URL 一覧", "sitemap-0.xml", "XML の urlset"],
+]) {
+  test(`${label} の xmlns 属性が重複していれば報告する (#388)`, (t) => {
+    const files = {
+      "index.html": "",
+      "robots.txt": robots,
+      "sitemap-index.xml": sitemapIndex,
+      "sitemap-0.xml": urlset,
+    };
+    const xmlns = `xmlns="${SITEMAP_NS}"`;
+    files[file] = files[file].replace(xmlns, `${xmlns} ${xmlns}`);
+    assert.deepEqual(check(t, files).broken, [{ source: file, expected }]);
+  });
+}
+
 test("名前空間を上書きした url の掲載先は数えない (#324)", (t) => {
   const files = {
     "index.html": "",
