@@ -525,6 +525,22 @@ test("disabled の stylesheet しかないページは失敗し、有効な併�
   ]);
 });
 
+test("実在する画像を指す stylesheet しかないページは失敗する (#323)", (t) => {
+  const { broken } = check(
+    t,
+    {
+      "404.html": '<link rel="stylesheet" href="/og-image.png">',
+      "index.html": '<link rel="stylesheet" href="/a.css?v=1">',
+      "og-image.png": "",
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(broken, [
+    { source: "404.html", expected: "同一オリジンのスタイルシート" },
+  ]);
+});
+
 const cssWithMedia = (media) =>
   `<link rel="stylesheet" href="/a.css" media="${media}">`;
 
