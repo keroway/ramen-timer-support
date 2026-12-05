@@ -930,6 +930,11 @@ for (const [name, page] of [
   ["宛先が別アドレス (#310) の", links("mailto:app@example.invalid")],
   ["template 内にしかリンクがない", `<template>${mail}</template>`],
   ["hidden 内にしかリンクがない", `<div hidden>${mail}</div>`],
+  [
+    "リンク自身が inert の (#322)",
+    '<a inert href="mailto:app@keroway.com">x</a>',
+  ],
+  ["inert な親の中にしかリンクがない (#322)", `<div inert>${mail}</div>`],
 ]) {
   test(`${name}トップは失敗する (#306)`, (t) => {
     const files = { "index.html": page, "privacy/index.html": mail };
