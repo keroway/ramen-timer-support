@@ -859,7 +859,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   const files = {
     ...iconFiles,
     "a.css": "",
-    "404.html": `${page}<meta name="robots" content="noindex">`,
+    "404.html": `${page}<meta name="robots" content="noindex">${links("/privacy")}`,
     "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
     "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", mail)}${langSection("en", mail)}`,
     "robots.txt": robots,
@@ -1263,6 +1263,26 @@ for (const [name, page] of [
     ]);
   });
 }
+
+test("404 のリンクがすべてトップを指すと失敗する (#347)", (t) => {
+  const files = {
+    "index.html": toPrivacy,
+    "404.html": links("/", "/"),
+    "privacy/index.html": "",
+  };
+  assert.deepEqual(check(t, files, privacyRequired).broken, [
+    { source: "404.html", expected: "/privacy/ へのリンク" },
+  ]);
+});
+
+test("404 に /privacy/ への導線があれば通る (#347)", (t) => {
+  const files = {
+    "index.html": toPrivacy,
+    "404.html": `${links("/")}${toPrivacy}`,
+    "privacy/index.html": "",
+  };
+  assert.deepEqual(check(t, files, privacyRequired).broken, []);
+});
 
 test("inert のリンクの他に操作できる導線があれば通る (#328)", (t) => {
   const page = `<a inert href="/privacy">x</a><div inert>${toPrivacy}</div>${toPrivacy}`;
