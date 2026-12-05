@@ -693,7 +693,8 @@ function wrongIconFile(distDir, siteOrigin, pageUrl, rels, href, sizes) {
     if (sizes === undefined) return null;
     // 寸法は IHDR の先頭 8 バイト。sizes の "x" は大文字も使える (HTML Standard)。
     const actual = `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`;
-    return sizes.trim().toLowerCase() === actual
+    // sizes は空白区切りの集合なので、いずれかが実寸なら一致とみなす。
+    return sizes.toLowerCase().split(/\s+/).includes(actual)
       ? null
       : `sizes="${actual}" (${name} の実寸。指定値は "${sizes}")`;
   }

@@ -685,7 +685,7 @@ const sizedIcon = (sizes) =>
 
 test("実寸と一致する sizes の Apple Touch Icon は通る (#366)", (t) => {
   const files = { "apple-touch-icon.png": PNG_180 };
-  for (const sizes of ["180x180", "180X180"]) {
+  for (const sizes of ["180x180", "180X180", "16x16 180x180"]) {
     const page = { ...files, "index.html": sizedIcon(sizes) };
     assert.deepEqual(check(t, page).broken, []);
   }
