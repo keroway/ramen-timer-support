@@ -840,7 +840,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
     "a.css": "",
     "404.html": `${page}<meta name="robots" content="noindex">`,
     "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
-    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja")}${langSection("en")}`,
+    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", mail)}${langSection("en", mail)}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
@@ -1064,6 +1064,42 @@ for (const [name, page] of [
         expected: "mailto:app@keroway.com の問い合わせリンク",
       },
     ]);
+  });
+}
+
+// ポリシーの言語ごとの問い合わせ先を本番と同じ既定値で検査する (#340)。
+const policyContactRequired = {
+  ...contactRequired,
+  requireLangSections: true,
+};
+const otherMail = links("mailto:support@example.invalid");
+const missingContact = (lang) => ({
+  source: "privacy/index.html",
+  expected: `<section lang="${lang}"> 内の mailto:app@keroway.com の問い合わせリンク`,
+});
+
+for (const [name, ja, en, missing] of [
+  ["日英とも公式窓口なら通る", mail, mail, []],
+  ["日英とも別アドレスなら失敗する", otherMail, otherMail, ["ja", "en"]],
+  ["日本語だけ別アドレスなら失敗する", otherMail, mail, ["ja"]],
+  ["英語だけ別アドレスなら失敗する", mail, otherMail, ["en"]],
+  ["英語のリンクが hidden なら失敗する", mail, `<p hidden>${mail}</p>`, ["en"]],
+  [
+    "英語のリンクがセクションの外なら失敗する",
+    mail,
+    `<p>x</p></section>${mail}<section>`,
+    ["en"],
+  ],
+]) {
+  test(`ポリシーの問い合わせ先は${name} (#340)`, (t) => {
+    const files = {
+      "index.html": mail,
+      "privacy/index.html": `${langSection("ja", `<p>本文</p>${ja}`)}${langSection("en", `<p>本文</p>${en}`)}`,
+    };
+    assert.deepEqual(
+      check(t, files, policyContactRequired).broken,
+      missing.map(missingContact)
+    );
   });
 }
 
