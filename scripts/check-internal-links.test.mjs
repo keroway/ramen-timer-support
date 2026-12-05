@@ -1634,6 +1634,58 @@ test("inert のリンクの他に操作できる導線があれば通る (#328)"
   assert.deepEqual(check(t, files, privacyRequired).broken, []);
 });
 
+const untabbable = (href) => `<a tabindex="-1" href="${href}">x</a>`;
+const contact = "mailto:app@keroway.com";
+
+for (const [name, rest, ok] of [
+  ["しかないと失敗する", "", false],
+  ["の他に Tab で選べる導線があれば通る", links(contact, "/privacy"), true],
+]) {
+  test(`Tab 順から外れた問い合わせリンク${name} (#370)`, (t) => {
+    const page = `${untabbable(contact)}${rest}`;
+    const files = { "index.html": page, "privacy/index.html": "" };
+    const options = { ...contactRequired, requirePrivacyLink: false };
+    assert.deepEqual(
+      check(t, files, options).broken,
+      ok
+        ? []
+        : [{ source: "index.html", expected: `${contact} の問い合わせリンク` }]
+    );
+  });
+
+  for (const lang of ["ja", "en"]) {
+    test(`ポリシーの ${lang} で Tab 順から外れた問い合わせリンク${name} (#370)`, (t) => {
+      const section = (l) =>
+        langSection(
+          l,
+          `<p>本文</p>${l === lang ? `${untabbable(contact)}${rest}` : mail}`
+        );
+      const files = {
+        "index.html": mail,
+        "privacy/index.html": `${section("ja")}${section("en")}`,
+      };
+      assert.deepEqual(
+        check(t, files, policyContactRequired).broken,
+        ok ? [] : [missingContact(lang)]
+      );
+    });
+  }
+
+  for (const source of ["index.html", "404.html"]) {
+    test(`${source} の Tab 順から外れた /privacy/ への導線${name} (#370)`, (t) => {
+      const files = {
+        "index.html": toPrivacy,
+        "privacy/index.html": "",
+        [source]: `${untabbable("/privacy")}${rest}`,
+      };
+      assert.deepEqual(
+        check(t, files, privacyRequired).broken,
+        ok ? [] : [{ source, expected: "/privacy/ へのリンク" }]
+      );
+    });
+  }
+}
+
 // 最終更新日だけを本番と同じ既定値で検査する (#318)。
 const dateRequired = { ...langRequired, requireLangSections: true };
 dateRequired.requirePolicyDate = true;

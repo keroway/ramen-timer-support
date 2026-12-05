@@ -370,15 +370,16 @@ export function findLinks(html) {
       continue;
     }
     links.push(href);
-    // inert のリンクは操作できない。area は void なので自身の属性も見る
-    // (#322, #328)。
-    if (
-      !inert &&
-      !inHidden &&
-      !inInert &&
-      !attrs.has("hidden") &&
-      !attrs.has("inert")
-    ) {
+    // inert のリンクは操作できない。area は void なので自身の hidden / inert も
+    // 併せて見る (#322, #328)。負の tabindex のリンクは Tab の順次フォーカスで
+    // 選べない (#350, #370)。
+    const unusable =
+      inHidden ||
+      inInert ||
+      attrs.has("hidden") ||
+      attrs.has("inert") ||
+      NEGATIVE_INTEGER.test(attrs.get("tabindex") ?? "");
+    if (!inert && !unusable) {
       usableLinks.push(href);
       if (isContactMailto(href)) {
         hasContactLink = true;
@@ -388,14 +389,6 @@ export function findLinks(html) {
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
-      // area は void なので、自身の hidden / inert も併せて見る。
-      // 負の tabindex のリンクは Tab の順次フォーカスで選べない (#350)。
-      const unusable =
-        inHidden ||
-        inInert ||
-        attrs.has("hidden") ||
-        attrs.has("inert") ||
-        NEGATIVE_INTEGER.test(attrs.get("tabindex") ?? "");
       if (!unusable) usableSkipTargets.push(href);
     }
   }
