@@ -1424,6 +1424,17 @@ for (const [name, files] of [
   });
 }
 
+test("サイトマップに実在する画像をページとして掲載すると失敗する (#379)", (t) => {
+  const loc = `${ORIGIN}/og-image.png`;
+  const files = {
+    ...withSitemap(urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`, loc)),
+    "og-image.png": PNG,
+  };
+  assert.deepEqual(check(t, files, sitemapRequired).broken, [
+    { source: "sitemap-0.xml", sitemap: loc, expected: "HTML のページ" },
+  ]);
+});
+
 test("相対指定と空の掲載先は報告する", (t) => {
   const { broken } = check(t, withSitemap(urlsetOf("/privacy/", "")));
   assert.deepEqual(
