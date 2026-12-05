@@ -323,6 +323,44 @@ test("inert 要素の後にある属性のない main はスキップ先に数�
   assert.deepEqual(broken, []);
 });
 
+for (const [name, head, attrs, ok] of [
+  ["base が別ページを指す", '<base href="/privacy/">', "", false],
+  [
+    "base が別オリジンを指す",
+    '<base href="https://other.example/">',
+    "",
+    false,
+  ],
+  ["base が表示中のページを指す", '<base href="/">', "", true],
+  [
+    "template 内の base の後の base が別ページを指す",
+    '<template><base href="/"></template><base href="/privacy/">',
+    "",
+    false,
+  ],
+  ["tabindex が負の", "", ' tabindex="-1"', false],
+  ["tabindex が空白付きの負の", "", ' tabindex=" -2"', false],
+  ["tabindex が 0 の", "", ' tabindex="0"', true],
+  ["tabindex が -0 の", "", ' tabindex="-0"', true],
+]) {
+  test(`${name}スキップリンクは${ok ? "通る" : "失敗する"} (#350)`, (t) => {
+    const page = `${head}<a href="#main" class="skip-link"${attrs}>x</a><main id="main"></main>`;
+    const { broken } = check(
+      t,
+      { "index.html": page, "privacy/index.html": "" },
+      skipRequired
+    );
+    assert.equal(
+      broken.some(
+        (b) =>
+          b.source === "index.html" &&
+          b.expected === "<main> へのスキップリンク"
+      ),
+      !ok
+    );
+  });
+}
+
 test("コメント・script・属性値の中のリンクは拾わない", () => {
   const html = `<!-- <a href="/c"> --><script>'<a href="/s">'</script><div title='<a href="/t">'></div><a data-href="/d" href=/ok>x</a>`;
   assert.deepEqual(findLinks(html).links, ["/ok"]);
