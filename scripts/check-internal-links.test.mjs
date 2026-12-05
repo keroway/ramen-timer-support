@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
+import { crc32, deflateSync } from "node:zlib";
 import { checkInternalLinks, findLinks } from "./check-internal-links.mjs";
 import { runViaBothPaths } from "./entrypoint-fixture.mjs";
 
@@ -378,8 +379,56 @@ test("相対リンクは base href を基準に解決する", (t) => {
 });
 
 const og = (content) => `<meta property="og:image" content="${content}">`;
-// PNG の先頭 8 バイト (署名)。
-const PNG = Buffer.from("89504e470d0a1a0a", "hex");
+const SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+const chunk = (type, data) => {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(data.length, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE(crc32(body), body.length + 4);
+  return out;
+};
+// 1x1 の 8 ビットグレースケール。
+const IHDR = chunk("IHDR", Buffer.from("00000001000000010800000000", "hex"));
+const IDAT = chunk("IDAT", deflateSync(Buffer.alloc(2)));
+const IEND = chunk("IEND", Buffer.alloc(0));
+const PNG = Buffer.concat([SIGNATURE, IHDR, IDAT, IEND]);
+
+const badCrc = Buffer.from(PNG);
+badCrc[badCrc.length - 1] ^= 1;
+for (const [name, image] of [
+  ["署名だけ", SIGNATURE],
+  ["IHDR まで", Buffer.concat([SIGNATURE, IHDR])],
+  ["IDAT がない", Buffer.concat([SIGNATURE, IHDR, IEND])],
+  ["IEND がない", Buffer.concat([SIGNATURE, IHDR, IDAT])],
+  ["IHDR がない", Buffer.concat([SIGNATURE, IDAT, IEND])],
+  ["途中で切れた", PNG.subarray(0, PNG.length - 14)],
+  ["CRC が壊れた", badCrc],
+  [
+    "画素データが足りない",
+    Buffer.concat([
+      SIGNATURE,
+      IHDR,
+      chunk("IDAT", deflateSync(Buffer.alloc(1))),
+      IEND,
+    ]),
+  ],
+  [
+    "画素データを展開できない",
+    Buffer.concat([SIGNATURE, IHDR, chunk("IDAT", Buffer.from("x")), IEND]),
+  ],
+]) {
+  test(`${name} PNG を指す og:image は失敗する (#351)`, (t) => {
+    const ogImage = `${ORIGIN}/og-image.png`;
+    const { broken } = check(t, {
+      "index.html": og(ogImage),
+      "og-image.png": image,
+    });
+    assert.deepEqual(broken, [
+      { source: "index.html", ogImage, expected: "og-image.png の画像データ" },
+    ]);
+  });
+}
 
 test("実在する og:image と外部オリジンの og:image は通る", (t) => {
   const result = check(t, {
