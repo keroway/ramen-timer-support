@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // dist/**/*.html の内部ナビゲーションリンク (a / area の href) が dist/ 内の成果物を
 // 指すことをオフラインで検証する (#263)。外部オリジン・mailto: 等は対象外で、
-// クエリの中身は検証しない。フラグメントはスキップリンク (class="skip-link" の
-// href="#...") だけ、同じページに対応する id があることを検証する (#265)。
+// クエリの中身は検証しない。スキップリンク (class="skip-link" の href="#...") は、
+// 同じページに対応する id があることを検証する (#265)。その他のリンクの
+// フラグメントも、遷移先の HTML に対応する id があることを検証する (#360)。
 // 各ページに <main> へ遷移するスキップリンクがあることも検証する (#271)。
 // そのリンクは同じページ内に遷移し、Tab で選べる必要がある (#350)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
@@ -608,6 +609,24 @@ function missingPage(distDir, siteOrigin, baseHref, href) {
     .join(" / ");
 }
 
+// 同一オリジンの HTML を指すリンクのフラグメントに対応する id が遷移先にあるか
+// (#360)。空と "top" は id がなくても文書の先頭を指す (HTML Standard)。
+// 実在を missingPage で確認した後に呼ぶ。戻り値は欠落内容。問題がなければ null。
+function missingAnchor(distDir, siteOrigin, baseHref, href) {
+  const url = new URL(href, baseHref);
+  const fragment = url.hash.slice(1);
+  if (url.origin !== siteOrigin || fragment === "") return null;
+  if (fragment.toLowerCase() === "top") return null;
+  const path = candidates(distDir, decodeURIComponent(url.pathname)).find(
+    (p) => isInside(distDir, p) && isFile(p)
+  );
+  if (!path.endsWith(".html")) return null;
+  const { ids } = findLinks(readFileSync(path, "utf8"));
+  if (hasTarget(ids, url.hash)) return null;
+  const name = relative(distDir, path).split(sep).join("/");
+  return `${name} の id="${fragment}"`;
+}
+
 // 同一オリジンの掲載先の成果物が noindex 必須のページ (404) か (#352)。
 // 実在を missingPage で確認した後に呼ぶ。
 function isNoindexPage(distDir, siteOrigin, loc) {
@@ -1005,7 +1024,19 @@ export function checkInternalLinks(
     }
     for (const href of links) {
       const expected = missingPage(distDir, siteOrigin, resolveFrom, href);
-      if (expected !== null) broken.push({ source, href, expected });
+      if (expected !== null) {
+        broken.push({ source, href, expected });
+        continue;
+      }
+      // 同じページ内のスキップリンクの遷移先は上で報告している。
+      if (
+        skipTargets.includes(href) &&
+        isSamePage(pageUrl, resolveFrom, href)
+      ) {
+        continue;
+      }
+      const anchor = missingAnchor(distDir, siteOrigin, resolveFrom, href);
+      if (anchor !== null) broken.push({ source, href, expected: anchor });
     }
   }
   // 列挙できた HTML の検査だけでは、ページごと消えたことに気づけない (#304)。
