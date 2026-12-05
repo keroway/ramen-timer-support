@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // dist/**/*.html の内部ナビゲーションリンク (a / area の href) が dist/ 内の成果物を
 // 指すことをオフラインで検証する (#263)。外部オリジン・mailto: 等は対象外で、
-// クエリの中身は検証しない。フラグメントはスキップリンク (class="skip-link" の
-// href="#...") だけ、同じページに対応する id があることを検証する (#265)。
+// クエリの中身は検証しない。スキップリンク (class="skip-link" の href="#...") は、
+// 同じページに対応する id があることを検証する (#265)。その他のリンクの
+// フラグメントも、遷移先の HTML に対応する id があることを検証する (#360)。
 // 各ページに <main> へ遷移するスキップリンクがあることも検証する (#271)。
 // そのリンクは同じページ内に遷移し、Tab で選べる必要がある (#350)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
@@ -71,7 +72,7 @@ const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 // コメントと、中身がテキスト扱いの要素は読み飛ばす。開始タグは引用符付き属性値ごと
 // 消費し、属性値内の "<a href>" を拾わない。
 const TOKEN =
-  /<!--(?:-?>|[\s\S]*?(?:-->|$))|<\/(?<end>[a-z][^\s/>]*)[^>]*>|<(?<raw>script|style|textarea|title)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?(?:<\/\k<raw>\s*>|$)|<(?<tag>[a-z][^\s/>]*)(?<attrs>(?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+  /<!--(?:-?>|[\s\S]*?(?:-->|$))|<\/(?<end>[a-z][^\s/>]*)[^>]*>|<(?<raw>script|style|textarea|title)(?=[\s/>])(?<rawAttrs>(?:"[^"]*"|'[^']*'|[^'">])*)>[\s\S]*?(?:<\/\k<raw>\s*>|$)|<(?<tag>[a-z][^\s/>]*)(?<attrs>(?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
 
 // 終了タグを持たない要素 (HTML Standard の void elements)。
 const VOID_TAGS = new Set(
@@ -269,6 +270,11 @@ export function findLinks(html) {
       }
     }
     const tag = groups.tag?.toLowerCase();
+    // 中身がテキスト扱いの要素も、自身の id はフラグメントの遷移先になる (#360)。
+    if (groups.raw !== undefined && templateDepth === 0) {
+      const rawId = parseAttrs(groups.rawAttrs).get("id");
+      if (rawId) ids.add(rawId);
+    }
     if (tag === undefined) continue;
     // <template> 要素自体は文書に現れるので、深さを増やす前に判定する。
     const inert = templateDepth > 0;
@@ -606,6 +612,29 @@ function missingPage(distDir, siteOrigin, baseHref, href) {
   return paths
     .map((p) => relative(distDir, p).split(sep).join("/"))
     .join(" / ");
+}
+
+// 同一オリジンの HTML を指すリンクのフラグメントに対応する id が遷移先にあるか
+// (#360)。空と "top" は id がなくても文書の先頭を指す (HTML Standard)。
+// 実在を missingPage で確認した後に呼ぶ。戻り値は欠落内容。問題がなければ null。
+function missingAnchor(distDir, siteOrigin, baseHref, href) {
+  const url = new URL(href, baseHref);
+  const fragment = url.hash.slice(1);
+  if (url.origin !== siteOrigin || fragment === "") return null;
+  // "top" はパーセント復号後の値でも比較する (HTML Standard)。t / o / p の符号化
+  // だけを戻せば判定できるので、不正な符号化があっても例外は起きない。
+  const decoded = fragment.replace(/%([57]4|[46]f|[57]0)/gi, (_, hex) =>
+    String.fromCharCode(Number.parseInt(hex, 16))
+  );
+  if (decoded.toLowerCase() === "top") return null;
+  const path = candidates(distDir, decodeURIComponent(url.pathname)).find(
+    (p) => isInside(distDir, p) && isFile(p)
+  );
+  if (!path.endsWith(".html")) return null;
+  const { ids } = findLinks(readFileSync(path, "utf8"));
+  if (hasTarget(ids, url.hash)) return null;
+  const name = relative(distDir, path).split(sep).join("/");
+  return `${name} の id="${fragment}"`;
 }
 
 // 同一オリジンの掲載先の成果物が noindex 必須のページ (404) か (#352)。
@@ -1005,7 +1034,19 @@ export function checkInternalLinks(
     }
     for (const href of links) {
       const expected = missingPage(distDir, siteOrigin, resolveFrom, href);
-      if (expected !== null) broken.push({ source, href, expected });
+      if (expected !== null) {
+        broken.push({ source, href, expected });
+        continue;
+      }
+      // 同じページ内のスキップリンクの遷移先は上で報告している。
+      if (
+        skipTargets.includes(href) &&
+        isSamePage(pageUrl, resolveFrom, href)
+      ) {
+        continue;
+      }
+      const anchor = missingAnchor(distDir, siteOrigin, resolveFrom, href);
+      if (anchor !== null) broken.push({ source, href, expected: anchor });
     }
   }
   // 列挙できた HTML の検査だけでは、ページごと消えたことに気づけない (#304)。

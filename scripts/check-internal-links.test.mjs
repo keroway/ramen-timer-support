@@ -54,7 +54,7 @@ const links = (...hrefs) => hrefs.map((h) => `<a href="${h}">x</a>`).join("");
 
 test("/privacy と /privacy/ ほか実在する内部リンクは通る", (t) => {
   const result = check(t, {
-    "index.html": links(
+    "index.html": `<i id="faq"></i>${links(
       "/privacy",
       "/privacy/",
       "privacy#top",
@@ -64,12 +64,61 @@ test("/privacy と /privacy/ ほか実在する内部リンクは通る", (t) =>
       "#faq",
       "mailto:a@example.invalid",
       "https://other.example/missing"
-    ),
+    )}`,
     "privacy/index.html": links("../", "/404"),
     "404.html": links("/"),
     "favicon.svg": "<svg/>",
   });
   assert.deepEqual(result, { count: 3, broken: [] });
+});
+
+test("遷移先にある id とパーセントエンコードした id のフラグメントは通る (#360)", (t) => {
+  const result = check(t, {
+    "index.html": links(
+      "/privacy#main",
+      "/privacy#%E6%9C%AC",
+      "/privacy/#本",
+      `${ORIGIN}/privacy?a=1#main`,
+      "/privacy#",
+      "/privacy#TOP",
+      "/privacy#%74%6F%70",
+      "/privacy#message",
+      "/favicon.svg#icon",
+      "https://other.example/#missing"
+    ),
+    "privacy/index.html":
+      '<main id="main"></main><h2 id="本"></h2><textarea id="message"><i></textarea>',
+    "favicon.svg": "<svg/>",
+  });
+  assert.deepEqual(result, { count: 2, broken: [] });
+});
+
+test("遷移先にない id のフラグメントは参照元と欠落先を報告する (#360)", (t) => {
+  const { broken } = check(t, {
+    "index.html": `<i id="only-here"></i>${links(
+      "/privacy#only-here",
+      "/privacy#in-template",
+      "#missing"
+    )}`,
+    "privacy/index.html": '<template><i id="in-template"></i></template>',
+  });
+  assert.deepEqual(broken, [
+    {
+      source: "index.html",
+      href: "/privacy#only-here",
+      expected: 'privacy/index.html の id="only-here"',
+    },
+    {
+      source: "index.html",
+      href: "/privacy#in-template",
+      expected: 'privacy/index.html の id="in-template"',
+    },
+    {
+      source: "index.html",
+      href: "#missing",
+      expected: 'index.html の id="missing"',
+    },
+  ]);
 });
 
 test("誤記したリンクは参照元と欠落先を報告する", (t) => {
