@@ -208,10 +208,11 @@ export function findLinks(html) {
     }
     const id = attrs.get("id");
     if (id && !inert) ids.add(id);
-    // 自身か祖先が hidden の main は、スキップ先として数えない (#298)。
-    if (id && !inert && tag === "main" && !inHidden && !attrs.has("hidden")) {
-      mainIds.add(id);
-    }
+    // 自身か祖先が hidden (#298) か inert (#330) の main は、スキップ先として
+    // 数えない。
+    const unreachable =
+      inHidden || inInert || attrs.has("hidden") || attrs.has("inert");
+    if (id && !inert && tag === "main" && !unreachable) mainIds.add(id);
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
       if (!inert) hasOgImage = true;
