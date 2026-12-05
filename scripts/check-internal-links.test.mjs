@@ -974,6 +974,50 @@ const withSitemap = (sitemap0) => ({
   "sitemap-0.xml": sitemap0,
 });
 
+const withRules = (rules) => ({
+  ...withSitemap(urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`)),
+  "robots.txt": `${rules}\nSitemap: ${ORIGIN}/sitemap-index.xml\n`,
+});
+
+for (const [rules, disallow, pages] of [
+  ["User-agent: *\nDisallow: /", "/", ["/", "/privacy/"]],
+  [
+    "user-agent: bot\r\nUser-Agent: * # all\r\n\r\ndisallow: /priv",
+    "/priv",
+    ["/privacy/"],
+  ],
+  [
+    "User-agent: *\nAllow: /\nUser-agent: bot\nAllow: /privacy/\nUser-agent: *\nDisallow: /*acy/$",
+    "/*acy/$",
+    ["/privacy/"],
+  ],
+]) {
+  test(`必須ページを拒否する robots.txt は報告する: ${JSON.stringify(rules)} (#346)`, (t) => {
+    assert.deepEqual(
+      check(t, withRules(rules), sitemapRequired).broken,
+      pages.map((page) => ({
+        source: "robots.txt",
+        disallow,
+        expected: `${page} のクロール許可`,
+      }))
+    );
+  });
+}
+
+for (const rules of [
+  "User-agent: *\nAllow: /",
+  "User-agent: *\nDisallow:",
+  "User-agent: *\nDisallow: / ",
+  "User-agent: *\nDisallow: /\nAllow: /",
+  "User-agent: *\nDisallow: /\nAllow: /$\nAllow: /privacy/",
+  "User-agent: *\nDisallow: /private/\n# Disallow: /",
+  "User-agent: bot\nDisallow: /\n\nUser-agent: *\nAllow: /",
+]) {
+  test(`必須ページを許可する robots.txt は通る: ${JSON.stringify(rules)} (#346)`, (t) => {
+    assert.deepEqual(check(t, withRules(rules), sitemapRequired).broken, []);
+  });
+}
+
 test("トップとプライバシーポリシーの掲載先は通る", (t) => {
   const xml = urlsetOf(
     `${ORIGIN}/`,
