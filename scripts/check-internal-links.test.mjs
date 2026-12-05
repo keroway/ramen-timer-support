@@ -1698,6 +1698,13 @@ for (const [name, page, ok] of [
   ],
   ["Tab 順から外れた導線しかないと失敗する", untabbable("/"), false],
   ["ページ内リンクしかないと失敗する", links("#top"), false],
+  ["相対リンク ../ しかないと失敗する", links("../", "../", "../"), false],
+  ["相対リンク ./ しかないと失敗する", links("./"), false],
+  [
+    "base で基準を固定した相対リンクは通る",
+    `<base href="/">${links("./")}`,
+    true,
+  ],
 ]) {
   test(`404 は${name} (#374)`, (t) => {
     const files = {

@@ -1068,7 +1068,15 @@ export function checkInternalLinks(
     if (
       requireHomeLink &&
       source === "404.html" &&
-      !usableLinks.some((h) => isHomeLink(siteOrigin, resolveFrom, h))
+      // 404 は任意の URL で表示されるので、深いパスを基準にしても / に戻る
+      // リンクだけを数える。
+      !usableLinks.some((h) =>
+        isHomeLink(
+          siteOrigin,
+          baseUrl(base, new URL("/x".repeat(32), siteOrigin)),
+          h
+        )
+      )
     ) {
       broken.push({ source, expected: "サポートトップ (/) へのリンク" });
     }
