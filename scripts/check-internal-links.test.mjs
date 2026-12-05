@@ -673,6 +673,37 @@ for (const [rel, name, format, body] of [
   });
 }
 
+// 180x180 の 8 ビットグレースケール。
+const PNG_180 = Buffer.concat([
+  SIGNATURE,
+  chunk("IHDR", Buffer.from("000000b4000000b40800000000", "hex")),
+  chunk("IDAT", deflateSync(Buffer.alloc(180 * 181))),
+  IEND,
+]);
+const sizedIcon = (sizes) =>
+  `<link rel="apple-touch-icon" sizes="${sizes}" href="/apple-touch-icon.png">`;
+
+test("実寸と一致する sizes の Apple Touch Icon は通る (#366)", (t) => {
+  const files = { "apple-touch-icon.png": PNG_180 };
+  for (const sizes of ["180x180", "180X180", "16x16 180x180"]) {
+    const page = { ...files, "index.html": sizedIcon(sizes) };
+    assert.deepEqual(check(t, page).broken, []);
+  }
+});
+
+test("実寸と異なる sizes の Apple Touch Icon は失敗する (#366)", (t) => {
+  const files = { ...iconFiles, "index.html": sizedIcon("180x180") };
+  assert.deepEqual(check(t, files).broken, [
+    {
+      source: "index.html",
+      rel: "apple-touch-icon",
+      href: "/apple-touch-icon.png",
+      badIcon: true,
+      expected: 'sizes="1x1" (apple-touch-icon.png の実寸。指定値は "180x180")',
+    },
+  ]);
+});
+
 test("両方のアイコンがあれば通る (#334)", (t) => {
   const files = { ...iconFiles, "index.html": bothIcons };
   assert.deepEqual(check(t, files, iconRequired), { count: 1, broken: [] });
