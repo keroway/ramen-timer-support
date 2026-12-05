@@ -12,6 +12,7 @@
 // (#362)。
 // 同一オリジンの rel=icon /apple-touch-icon の link も同様に検証する (#270)。
 // 同一オリジンの rel=stylesheet の link も同様に検証する (#276)。
+// 参照先の CSS が空 (空白とコメントだけを含む) でないことも検証する (#371)。
 // robots.txt と同一オリジンの Sitemap 行があることも検証する (#277)。
 // 各ページに同一オリジンの rel=stylesheet の link があることも検証する (#282)。
 // サイトマップは XML として読み、urlset の同一オリジンの <loc> が dist/ のページを
@@ -808,6 +809,14 @@ function isOwnCss(siteOrigin, baseHref, href) {
   return origin === siteOrigin && pathname.endsWith(".css");
 }
 
+// 空白とコメントしかない CSS は、適用しても何も変わらない (#371)。
+// 参照切れは呼び出し側が先に報告するので、参照先は実在する前提。
+function isEmptyCss(distDir, baseHref, href) {
+  const { pathname } = new URL(href, baseHref);
+  const css = readFileSync(join(distDir, decodeURIComponent(pathname)), "utf8");
+  return css.replace(/\/\*[\s\S]*?(\*\/|$)/g, "").trim() === "";
+}
+
 // robots.txt の User-agent: * 向けの allow / disallow 規則。同じ指定のグループは
 // 結合し、空の値は規則にしない (RFC 9309 §2.2)。
 function wildcardRules(text) {
@@ -873,7 +882,7 @@ function blockedPages(distDir) {
 // 404.html ファイル自体の欠落も { source, expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
-// アイコンの内容の不備は { source, rel, href, badIcon, expected }、
+// アイコン・スタイルシートの内容の不備は { source, rel, href, badContent, expected }、
 // スキップリンク・スタイルシートの link・og:image の meta 自体の欠落は
 // { source, expected }。canonical と og:url の欠落・不一致も { source, expected }。
 export function checkInternalLinks(
@@ -1082,7 +1091,16 @@ export function checkInternalLinks(
         broken.push({ source, rel, href, expected: missing });
         continue;
       }
-      if (rel === "stylesheet") continue;
+      if (rel === "stylesheet") {
+        if (
+          isOwnCss(siteOrigin, resolveFrom, href) &&
+          isEmptyCss(distDir, resolveFrom, href)
+        ) {
+          const expected = "CSS の内容";
+          broken.push({ source, rel, href, badContent: true, expected });
+        }
+        continue;
+      }
       const expected = wrongIconFile(
         distDir,
         siteOrigin,
@@ -1092,7 +1110,7 @@ export function checkInternalLinks(
         sizes
       );
       if (expected !== null) {
-        broken.push({ source, rel, href, badIcon: true, expected });
+        broken.push({ source, rel, href, badContent: true, expected });
       }
     }
     for (const href of links) {
@@ -1129,13 +1147,13 @@ function main() {
   }
   for (const entry of broken) {
     const { source, rel, href, ogImage, sitemap, disallow, expected } = entry;
-    const { noindexPage, badIcon } = entry;
+    const { noindexPage, badContent } = entry;
     let ref = `リンク切れ href="${href}"`;
     if (href === undefined) ref = "必須要素の不備";
     if (source.endsWith(".xml")) ref = "サイトマップの内容の不備";
     if (source === "robots.txt") ref = "サイトマップ宣言の不備";
     if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
-    if (badIcon) ref = `rel="${rel}" の参照先の不備 href="${href}"`;
+    if (badContent) ref = `rel="${rel}" の参照先の不備 href="${href}"`;
     if (ogImage !== undefined) {
       ref = `og:image の参照先の不備 content="${ogImage}"`;
     }
