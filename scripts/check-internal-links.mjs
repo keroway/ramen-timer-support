@@ -989,11 +989,13 @@ export function checkInternalLinks(
     }
     // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
     const hasOwnStylesheet = assets.some(
-      ({ rel, href, inert, offScreen, disabled }) =>
+      ({ rel, rels, href, inert, offScreen, disabled }) =>
         !inert &&
         !offScreen &&
         !disabled &&
         rel === "stylesheet" &&
+        // 代替スタイルシートは選択するまで適用されない (HTML Standard) (#361)。
+        !rels.includes("alternate") &&
         isOwnCss(siteOrigin, resolveFrom, href)
     );
     if (requireStylesheet && !hasOwnStylesheet) {

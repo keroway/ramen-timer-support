@@ -774,6 +774,23 @@ test("disabled の stylesheet しかないページは失敗し、有効な併�
   ]);
 });
 
+test("代替 stylesheet しかないページは失敗し、通常の併設があれば通る (#361)", (t) => {
+  const alternate =
+    '<link rel="Alternate StyleSheet" title="Optional" href="/a.css">';
+  const { broken } = check(
+    t,
+    {
+      "404.html": alternate,
+      "index.html": `${alternate}<link rel="stylesheet" href="/a.css">`,
+      "a.css": "",
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(broken, [
+    { source: "404.html", expected: "同一オリジンのスタイルシート" },
+  ]);
+});
+
 test("実在する画像を指す stylesheet しかないページは失敗する (#323)", (t) => {
   const { broken } = check(
     t,
