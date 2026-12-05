@@ -31,6 +31,8 @@
 // リンクがあることも検証する (#340)。
 // 各ページに同一オリジンの rel=icon と apple-touch-icon の link があることも
 // 検証する (#334)。
+// 同一オリジンの rel=icon の参照先は SVG、apple-touch-icon の参照先は読み取れる
+// PNG であることも検証する (#357)。
 // robots.txt の全クローラ向け規則が / と /privacy/ を拒否しないことも検証する
 // (#346)。
 // 日英それぞれの言語セクションに、番号付き (1〜7) の h3 見出しと本文を持つ項目が
@@ -522,6 +524,7 @@ const XML_ENTITY = /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([\da-fA-F]+));/g;
 const XML_ATTR = /([A-Za-z_:][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 // sitemaps.org のプロトコルが定める名前空間。
 const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+const SVG_NS = "http://www.w3.org/2000/svg";
 const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 function decodeEntities(text) {
@@ -616,6 +619,23 @@ function isNoindexPage(distDir, siteOrigin, loc) {
   return (
     NOINDEX_PAGES.get(relative(distDir, path).split(sep).join("/")) === true
   );
+}
+
+// 同一オリジンのアイコンが、拡張子ではなく内容で rel ごとの形式か (#357)。
+// favicon は SVG、Apple Touch Icon は PNG だけをサポートする。実在の確認は
+// missingFile が先に行う。戻り値は不備の内容。外部オリジンか正しい形式なら null。
+function wrongIconFile(distDir, siteOrigin, pageUrl, rels, href) {
+  const url = new URL(href, pageUrl);
+  if (url.origin !== siteOrigin) return null;
+  const path = join(distDir, decodeURIComponent(url.pathname));
+  const name = relative(distDir, path).split(sep).join("/");
+  if (rels.includes("apple-touch-icon")) {
+    return isReadablePng(readFileSync(path)) ? null : `${name} の PNG データ`;
+  }
+  if (!rels.includes("icon")) return null;
+  const root = parseXml(readFileSync(path, "utf8"));
+  const isSvg = root?.name === "svg" && root.ns === SVG_NS;
+  return isSvg ? null : `${name} の SVG データ`;
 }
 
 // urlset の <loc> (ページ URL) を照合し、同一オリジンの掲載先を listed に集める
@@ -788,6 +808,7 @@ function blockedPages(distDir) {
 // 404.html ファイル自体の欠落も { source, expected }。
 // og:image の欠落は { source, ogImage, expected }、
 // アイコン・スタイルシートの欠落は { source, rel, href, expected }、
+// アイコンの内容の不備は { source, rel, href, badIcon, expected }、
 // スキップリンク・スタイルシートの link・og:image の meta 自体の欠落は
 // { source, expected }。canonical と og:url の欠落・不一致も { source, expected }。
 export function checkInternalLinks(
@@ -964,9 +985,23 @@ export function checkInternalLinks(
         expected: `同一オリジンの rel="${required}" の link`,
       });
     }
-    for (const { rel, href } of assets) {
-      const expected = missingFile(distDir, siteOrigin, resolveFrom, href);
-      if (expected !== null) broken.push({ source, rel, href, expected });
+    for (const { rel, rels, href } of assets) {
+      const missing = missingFile(distDir, siteOrigin, resolveFrom, href);
+      if (missing !== null) {
+        broken.push({ source, rel, href, expected: missing });
+        continue;
+      }
+      if (rel === "stylesheet") continue;
+      const expected = wrongIconFile(
+        distDir,
+        siteOrigin,
+        resolveFrom,
+        rels,
+        href
+      );
+      if (expected !== null) {
+        broken.push({ source, rel, href, badIcon: true, expected });
+      }
     }
     for (const href of links) {
       const expected = missingPage(distDir, siteOrigin, resolveFrom, href);
@@ -990,12 +1025,13 @@ function main() {
   }
   for (const entry of broken) {
     const { source, rel, href, ogImage, sitemap, disallow, expected } = entry;
-    const { noindexPage } = entry;
+    const { noindexPage, badIcon } = entry;
     let ref = `リンク切れ href="${href}"`;
     if (href === undefined) ref = "必須要素の不備";
     if (source.endsWith(".xml")) ref = "サイトマップの内容の不備";
     if (source === "robots.txt") ref = "サイトマップ宣言の不備";
     if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
+    if (badIcon) ref = `rel="${rel}" の参照先の不備 href="${href}"`;
     if (ogImage !== undefined) {
       ref = `og:image の参照先の不備 content="${ogImage}"`;
     }

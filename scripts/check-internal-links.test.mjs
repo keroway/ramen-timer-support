@@ -513,12 +513,14 @@ for (const [name, page] of [
 const icon = (rel, href) => `<link rel="${rel}" href="${href}">`;
 const bothIcons = `${icon("icon", "/favicon.svg")}${icon("apple-touch-icon", "/apple-touch-icon.png")}`;
 
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+const iconFiles = { "favicon.svg": SVG, "apple-touch-icon.png": PNG };
+
 test("実在するアイコンと外部オリジン・data: のアイコンは通る", (t) => {
   const result = check(t, {
     "index.html": bothIcons,
     "privacy/index.html": `${icon("icon", "https://other.example/x.png")}${icon("icon", "data:,")}`,
-    "favicon.svg": "<svg/>",
-    "apple-touch-icon.png": "",
+    ...iconFiles,
   });
   assert.deepEqual(result, { count: 2, broken: [] });
 });
@@ -528,7 +530,10 @@ for (const [rel, name, present] of [
   ["apple-touch-icon", "apple-touch-icon.png", "favicon.svg"],
 ]) {
   test(`${name} だけが欠落していれば参照元と欠落先を報告する`, (t) => {
-    const { broken } = check(t, { "index.html": bothIcons, [present]: "" });
+    const { broken } = check(t, {
+      "index.html": bothIcons,
+      [present]: iconFiles[present],
+    });
     assert.deepEqual(broken, [
       { source: "index.html", rel, href: `/${name}`, expected: name },
     ]);
@@ -537,7 +542,6 @@ for (const [rel, name, present] of [
 
 // アイコンの必須化だけを検査する (#334)。
 const iconRequired = { ...lenient, requireIcons: true };
-const iconFiles = { "favicon.svg": "<svg/>", "apple-touch-icon.png": "" };
 const appleIcon = icon("apple-touch-icon", "/apple-touch-icon.png");
 const favicon = icon("icon", "/favicon.svg");
 
@@ -569,6 +573,26 @@ for (const [name, page, missing] of [
         expected: `同一オリジンの rel="${rel}" の link`,
       }))
     );
+  });
+}
+
+for (const [rel, name, format, body] of [
+  ["icon", "favicon.svg", "SVG", "<!DOCTYPE html><html></html>"],
+  ["icon", "favicon.svg", "SVG", PNG],
+  ["apple-touch-icon", "apple-touch-icon.png", "PNG", "<!DOCTYPE html>"],
+  ["apple-touch-icon", "apple-touch-icon.png", "PNG", SVG],
+]) {
+  test(`${name} の中身が ${format} でなければ失敗する (#357)`, (t) => {
+    const files = { ...iconFiles, [name]: body, "index.html": bothIcons };
+    assert.deepEqual(check(t, files).broken, [
+      {
+        source: "index.html",
+        rel,
+        href: `/${name}`,
+        badIcon: true,
+        expected: `${name} の ${format} データ`,
+      },
+    ]);
   });
 }
 
