@@ -8,8 +8,9 @@
 // そのリンクは同じページ内に遷移し、Tab で選べる必要がある (#350)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
 // そのファイルが画像であることも検証する (#341)。形式は読み取れる PNG に
-// 限る (#351)。
-// 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
+// 限る (#351)。og:image:width / height があれば実寸と一致することも検証する
+// (#362)。
+// 同一オリジンの rel=icon /apple-touch-icon の link も同様に検証する (#270)。
 // 同一オリジンの rel=stylesheet の link も同様に検証する (#276)。
 // robots.txt と同一オリジンの Sitemap 行があることも検証する (#277)。
 // 各ページに同一オリジンの rel=stylesheet の link があることも検証する (#282)。
@@ -197,6 +198,7 @@ export function findLinks(html) {
   const mainIds = new Set();
   const ogImages = [];
   let hasOgImage = false;
+  const ogSizes = [];
   let noindex = false;
   const canonicals = [];
   const ogUrls = [];
@@ -321,6 +323,10 @@ export function findLinks(html) {
       ogImages.push(attrs.get("content") ?? "");
       if (!inert) hasOgImage = true;
     }
+    if (!inert && tag === "meta") {
+      const axis = /^og:image:(width|height)$/.exec(attrs.get("property"))?.[1];
+      if (axis) ogSizes.push({ axis, value: attrs.get("content") ?? "" });
+    }
     if (!inert && tag === "meta" && attrs.get("property") === "og:url") {
       ogUrls.push(attrs.get("content") ?? "");
     }
@@ -394,6 +400,7 @@ export function findLinks(html) {
     mainIds,
     ogImages,
     hasOgImage,
+    ogSizes,
     hasContactLink,
     noindex,
     canonicals,
@@ -521,6 +528,23 @@ function nonImageFile(distDir, siteOrigin, pageUrl, content) {
   const path = join(distDir, decodeURIComponent(url.pathname));
   if (isReadablePng(readFileSync(path))) return null;
   return `${relative(distDir, path).split(sep).join("/")} の画像データ`;
+}
+
+// 同一オリジンの og:image の実寸と食い違う og:image:width / height (#362)。
+// 寸法は IHDR の先頭 8 バイト (W3C PNG)。nonImageFile で確認した後に呼ぶ。
+function wrongImageSizes(distDir, siteOrigin, pageUrl, content, sizes) {
+  const url = new URL(content, pageUrl);
+  if (url.origin !== siteOrigin) return [];
+  const path = join(distDir, decodeURIComponent(url.pathname));
+  const png = readFileSync(path);
+  const actual = { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+  const name = relative(distDir, path).split(sep).join("/");
+  return sizes
+    .filter(({ axis, value }) => value !== String(actual[axis]))
+    .map(
+      ({ axis, value }) =>
+        `og:image:${axis}="${actual[axis]}" (${name} の実寸。指定値は "${value}")`
+    );
 }
 
 const XML_TOKEN =
@@ -878,6 +902,7 @@ export function checkInternalLinks(
       mainIds,
       ogImages,
       hasOgImage,
+      ogSizes,
       hasContactLink,
       noindex,
       canonicals,
@@ -974,7 +999,19 @@ export function checkInternalLinks(
       const expected =
         missingFile(distDir, siteOrigin, pageUrl, ogImage) ??
         nonImageFile(distDir, siteOrigin, pageUrl, ogImage);
-      if (expected !== null) broken.push({ source, ogImage, expected });
+      if (expected !== null) {
+        broken.push({ source, ogImage, expected });
+        continue;
+      }
+      for (const size of wrongImageSizes(
+        distDir,
+        siteOrigin,
+        pageUrl,
+        ogImage,
+        ogSizes
+      )) {
+        broken.push({ source, ogImage, expected: size });
+      }
     }
     for (const href of skipTargets) {
       if (hasTarget(ids, href)) continue;
