@@ -71,6 +71,22 @@ function neverMatchesScreen(media) {
     );
 }
 
+// 空白を表す文字参照。nbsp と数値参照はセミコロンなしでも復号される
+// (HTML Standard, character reference state)。
+const CHAR_REF =
+  /&(?:#[xX]([\da-fA-F]+);?|#(\d+);?|nbsp;?|(?:NonBreakingSpace|ensp|emsp|emsp1[34]|numsp|puncsp|thinsp|ThinSpace|hairsp|VeryThinSpace|MediumSpace|Tab|NewLine);)/g;
+
+// テキストが空白 (文字参照で表されたものを含む) 以外を持つか (#335)。
+function hasVisibleText(text) {
+  const decoded = text.replace(CHAR_REF, (ref, hex, dec) => {
+    if (hex === undefined && dec === undefined) return " ";
+    const code = Number.parseInt(hex ?? dec, hex ? 16 : 10);
+    // 範囲外の参照は U+FFFD として表示されるので、そのまま残す。
+    return code <= 0x10ffff ? String.fromCodePoint(code) : ref;
+  });
+  return decoded.trim() !== "";
+}
+
 // mailto: の宛先に公式窓口が含まれるか (#306, #310)。ドメインは大文字小文字を
 // 区別せず、ローカル部は区別する (RFC 5321 §2.4)。
 function isContactMailto(href) {
@@ -168,7 +184,7 @@ export function findLinks(html) {
       !inHeading &&
       templateDepth === 0 &&
       !hidden.inside() &&
-      html.slice(textStart, index).trim() !== ""
+      hasVisibleText(html.slice(textStart, index))
     ) {
       bodyLangs.add(section.lang);
     }

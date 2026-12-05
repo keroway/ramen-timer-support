@@ -1096,6 +1096,10 @@ for (const [lang, other] of [
   for (const [name, section] of [
     ["削除した", ""],
     ["見出しだけにした", langSection(lang, "")],
+    [
+      "空白の文字参照だけにした (#335)",
+      langSection(lang, "<p>&nbsp;&nbsp &#160;&#xA0;&#X3000;&emsp;&Tab;</p>"),
+    ],
     ["コメントだけにした", langSection(lang, "<!-- <p>x</p> -->")],
     ["hidden にした", `<div hidden>${langSection(lang)}</div>`],
     ["本文を hidden にした", langSection(lang, "<p hidden>x</p>")],
@@ -1113,6 +1117,14 @@ for (const [lang, other] of [
       ]);
     });
   }
+}
+
+for (const body of ["&nbsp;text&nbsp;", "&amp;", "&#x41;"]) {
+  test(`文字参照を含む本文 ${body} は通る (#335)`, (t) => {
+    const page = `${langSection("ja")}${langSection("en", `<p>${body}</p>`)}`;
+    const result = check(t, { "privacy/index.html": page }, langRequired);
+    assert.deepEqual(result, { count: 1, broken: [] });
+  });
 }
 
 // プライバシーポリシーへの導線だけを本番と同じ既定値で検査する (#312)。
