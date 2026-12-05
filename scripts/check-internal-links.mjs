@@ -170,15 +170,22 @@ export function findLinks(html) {
   let textStart = 0;
   // 日付の datetime と同じテキストを表示する <time> があるか (#318, #329)。
   let hasDate = false;
-  // 直前のトークンが表示される <time> なら、その datetime の日付。
-  let date;
+  // 開いている表示される <time> の { date: datetime の日付, text, depth }。
+  let time;
   for (const match of html.matchAll(TOKEN)) {
     const { groups, index } = match;
     // 直前のトークンとの間のテキスト。コメントや script 等はトークンなので含まない。
-    if (date && groups.end?.toLowerCase() === "time") {
-      hasDate ||= html.slice(textStart, index).trim() === date;
+    // 子要素の中も終了タグまで集め、隠れた部分は除く (#336)。
+    if (time && templateDepth === 0) {
+      if (!hidden.inside()) time.text += html.slice(textStart, index);
+      if (groups.end?.toLowerCase() === "time") {
+        time.depth -= 1;
+        if (time.depth === 0) {
+          hasDate ||= time.text.trim() === time.date;
+          time = undefined;
+        }
+      }
     }
-    date = undefined;
     if (
       section &&
       !inHeading &&
@@ -215,10 +222,16 @@ export function findLinks(html) {
       hidden.open(tag, attrs);
       inertAttr.open(tag, attrs);
     }
-    if (!inert && tag === "time" && !inHidden && !attrs.has("hidden")) {
-      const datetime = attrs.get("datetime") ?? "";
-      if (/^\d{4}-\d{2}-\d{2}$/.test(datetime)) date = datetime;
+    const shown = !inert && !inHidden && !attrs.has("hidden");
+    if (time && !inert && tag === "time") time.depth += 1;
+    else if (shown && tag === "time") {
+      const date = attrs.get("datetime") ?? "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        time = { date, text: "", depth: 1 };
+      }
     }
+    // <br> は表示を分断する。
+    if (time && shown && tag === "br") time.text += "\n";
     if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
     if (!inert && tag === "section") {
       if (section) section.depth += 1;
