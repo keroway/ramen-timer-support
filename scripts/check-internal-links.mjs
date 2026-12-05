@@ -22,6 +22,8 @@
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
 // プライバシーポリシーに最終更新日を表示する <time> があること (#318) と、その表示テキストが
 // datetime と一致すること (#329) も検証する。
+// プライバシーポリシーの日英それぞれの言語セクションに公式窓口宛ての mailto:
+// リンクがあることも検証する (#340)。
 // 各ページに同一オリジンの rel=icon と apple-touch-icon の link があることも
 // 検証する (#334)。
 
@@ -165,6 +167,8 @@ export function findLinks(html) {
   let templateDepth = 0;
   // 見出し以外の表示テキストを持つ <section lang> の言語 (#311)。
   const bodyLangs = new Set();
+  // 操作できる公式窓口リンクを持つ <section lang> の言語 (#340)。
+  const contactLangs = new Set();
   let section;
   let inHeading = false;
   let textStart = 0;
@@ -293,7 +297,10 @@ export function findLinks(html) {
       !attrs.has("inert")
     ) {
       usableLinks.push(href);
-      hasContactLink ||= isContactMailto(href);
+      if (isContactMailto(href)) {
+        hasContactLink = true;
+        if (section) contactLangs.add(section.lang);
+      }
     }
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
@@ -320,6 +327,7 @@ export function findLinks(html) {
     ogUrls,
     assets,
     bodyLangs,
+    contactLangs,
     hasDate,
   };
 }
@@ -616,6 +624,7 @@ export function checkInternalLinks(
       ogUrls,
       assets,
       bodyLangs,
+      contactLangs,
       hasDate,
     } = findLinks(readFileSync(file, "utf8"));
     if (requirePolicyDate && source === "privacy/index.html" && !hasDate) {
@@ -642,6 +651,20 @@ export function checkInternalLinks(
         broken.push({
           source,
           expected: `本文を持つ <section lang="${lang}">`,
+        });
+      }
+    }
+    // 言語ごとの窓口は、言語セクションと問い合わせ先の両方が必須のときに検査する。
+    if (
+      requireContactLink &&
+      requireLangSections &&
+      source === "privacy/index.html"
+    ) {
+      for (const lang of POLICY_LANGS) {
+        if (contactLangs.has(lang)) continue;
+        broken.push({
+          source,
+          expected: `<section lang="${lang}"> 内の mailto:${CONTACT_ADDRESS} の問い合わせリンク`,
         });
       }
     }
