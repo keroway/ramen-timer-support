@@ -498,7 +498,15 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
   return broken;
 }
 
-// 戻り値は { count: 検査した HTML 数, broken: [{ source, href, expected }] }。
+// このビルドが CSS を出力するのは .css ファイルだけなので、画像などを指す
+// stylesheet の link は数えない (#323)。
+function isOwnCss(siteOrigin, baseHref, href) {
+  if (!URL.canParse(href, baseHref)) return false;
+  const { origin, pathname } = new URL(href, baseHref);
+  return origin === siteOrigin && pathname.endsWith(".css");
+}
+
+// 戻り値は { count: 検査した HTML 数,broken: [{ source, href, expected }] }。
 // サイトマップの欠落は { source, sitemap, expected }、
 // robots.txt の宣言自体の欠落は { source: "robots.txt", expected }。
 // XML として読めないサイトマップは { source, expected }。
@@ -623,8 +631,7 @@ export function checkInternalLinks(
         !offScreen &&
         !disabled &&
         rel === "stylesheet" &&
-        URL.canParse(href, resolveFrom) &&
-        new URL(href, resolveFrom).origin === siteOrigin
+        isOwnCss(siteOrigin, resolveFrom, href)
     );
     if (requireStylesheet && !hasOwnStylesheet) {
       broken.push({ source, expected: "同一オリジンのスタイルシート" });
