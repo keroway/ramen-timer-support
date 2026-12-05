@@ -1338,6 +1338,12 @@ for (const [rules, disallow, pages] of [
     "/*acy/$",
     ["/privacy/"],
   ],
+  // 非予約文字の符号化は元の文字と同じ (#378)。
+  [
+    "User-agent: *\nAllow: /\nDisallow: /%70rivacy/",
+    "/%70rivacy/",
+    ["/privacy/"],
+  ],
 ]) {
   test(`必須ページを拒否する robots.txt は報告する: ${JSON.stringify(rules)} (#346)`, (t) => {
     assert.deepEqual(
@@ -1359,6 +1365,10 @@ for (const rules of [
   "User-agent: *\nDisallow: /\nAllow: /$\nAllow: /privacy/",
   "User-agent: *\nDisallow: /private/\n# Disallow: /",
   "User-agent: bot\nDisallow: /\n\nUser-agent: *\nAllow: /",
+  // 予約文字の符号化は特殊文字や区切りにしない (#378)。
+  "User-agent: *\nDisallow: /%2A\nDisallow: /privacy%2F\nDisallow: /privacy/%24",
+  // 長さは正規化後で比べ、同じなら allow が勝つ (#378)。
+  "User-agent: *\nDisallow: /%70rivacy/\nAllow: /privacy/",
 ]) {
   test(`必須ページを許可する robots.txt は通る: ${JSON.stringify(rules)} (#346)`, (t) => {
     assert.deepEqual(check(t, withRules(rules), sitemapRequired).broken, []);
