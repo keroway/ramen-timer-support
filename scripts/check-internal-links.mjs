@@ -22,6 +22,8 @@
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
 // プライバシーポリシーに最終更新日を表示する <time> があること (#318) と、その表示テキストが
 // datetime と一致すること (#329) も検証する。
+// 各ページに同一オリジンの rel=icon と apple-touch-icon の link があることも
+// 検証する (#334)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -30,6 +32,8 @@ import { htmlFiles, parseAttrs, readSiteOrigin } from "./check-csp-scripts.mjs";
 
 // 参照先ファイルの実在を検証する link の rel。
 const ASSET_RELS = new Set(["icon", "apple-touch-icon", "stylesheet"]);
+// 全ページに必須のアイコンの rel (#334)。
+const REQUIRED_ICON_RELS = ["icon", "apple-touch-icon"];
 // 公式の問い合わせ窓口 (README の Contact)。
 const CONTACT_ADDRESS = "app@keroway.com";
 // サイトマップへの掲載が必須のページ (404 は対象外)。
@@ -240,7 +244,7 @@ export function findLinks(html) {
       if (!inert && rels.includes("canonical")) canonicals.push(href);
       // disabled の stylesheet は読み込まれない (HTML Standard, link 要素) (#316)。
       const disabled = attrs.has("disabled");
-      if (rel) assets.push({ rel, href, inert, offScreen, disabled });
+      if (rel) assets.push({ rel, rels, href, inert, offScreen, disabled });
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
     const href = attrs.get("href");
@@ -555,6 +559,7 @@ export function checkInternalLinks(
     requireLangSections = true,
     requirePrivacyLink = true,
     requirePolicyDate = true,
+    requireIcons = true,
   } = {}
 ) {
   const broken = [];
@@ -660,6 +665,21 @@ export function checkInternalLinks(
     );
     if (requireStylesheet && !hasOwnStylesheet) {
       broken.push({ source, expected: "同一オリジンのスタイルシート" });
+    }
+    // 参照先の実在は下の照合が担う。ここではタグの削除を検出する (#334)。
+    for (const required of requireIcons ? REQUIRED_ICON_RELS : []) {
+      const hasIcon = assets.some(
+        ({ rels, href, inert }) =>
+          !inert &&
+          rels.includes(required) &&
+          URL.canParse(href, resolveFrom) &&
+          new URL(href, resolveFrom).origin === siteOrigin
+      );
+      if (hasIcon) continue;
+      broken.push({
+        source,
+        expected: `同一オリジンの rel="${required}" の link`,
+      });
     }
     for (const { rel, href } of assets) {
       const expected = missingFile(distDir, siteOrigin, resolveFrom, href);

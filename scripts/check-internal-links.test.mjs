@@ -29,6 +29,7 @@ const lenient = {
   requirePrivacyLink: false,
   requireLangSections: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -118,6 +119,7 @@ const skipRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -372,6 +374,7 @@ const ogRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -424,6 +427,48 @@ for (const [rel, name, present] of [
   });
 }
 
+// アイコンの必須化だけを検査する (#334)。
+const iconRequired = { ...lenient, requireIcons: true };
+const iconFiles = { "favicon.svg": "<svg/>", "apple-touch-icon.png": "" };
+const appleIcon = icon("apple-touch-icon", "/apple-touch-icon.png");
+const favicon = icon("icon", "/favicon.svg");
+
+for (const [name, page, missing] of [
+  ["両方のタグを削除した", "", ["icon", "apple-touch-icon"]],
+  ["icon のタグを削除した", appleIcon, ["icon"]],
+  ["apple-touch-icon のタグを削除した", favicon, ["apple-touch-icon"]],
+  [
+    "template 内にしかタグがない",
+    `<template>${bothIcons}</template>`,
+    ["icon", "apple-touch-icon"],
+  ],
+  [
+    "外部オリジンと data: の参照しかない",
+    `${icon("icon", "data:,")}${icon("apple-touch-icon", "https://other.example/x.png")}`,
+    ["icon", "apple-touch-icon"],
+  ],
+]) {
+  test(`画像が残っていても${name}ページは失敗する (#334)`, (t) => {
+    const { broken } = check(
+      t,
+      { ...iconFiles, "index.html": page },
+      iconRequired
+    );
+    assert.deepEqual(
+      broken,
+      missing.map((rel) => ({
+        source: "index.html",
+        expected: `同一オリジンの rel="${rel}" の link`,
+      }))
+    );
+  });
+}
+
+test("両方のアイコンがあれば通る (#334)", (t) => {
+  const files = { ...iconFiles, "index.html": bothIcons };
+  assert.deepEqual(check(t, files, iconRequired), { count: 1, broken: [] });
+});
+
 test("共有 CSS が欠落していれば参照する全ページと欠落先を報告する", (t) => {
   const href = "/_astro/BaseLayout.abc.css";
   const page = `<link rel="stylesheet" href="${href}">`;
@@ -450,6 +495,7 @@ const stylesheetRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -707,6 +753,7 @@ const sitemapRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -725,6 +772,7 @@ const canonicalRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireContactLink: false,
   requireNotFoundPage: false,
   requireRobots: false,
@@ -786,8 +834,9 @@ const policyDate =
   '<p>最終更新: <time datetime="2026-06-07">2026-06-07</time></p>';
 
 test("本番の既定値で揃った成果物は通る", (t) => {
-  const page = `${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>`;
+  const page = `${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>${bothIcons}`;
   const files = {
+    ...iconFiles,
     "a.css": "",
     "404.html": `${page}<meta name="robots" content="noindex">`,
     "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
@@ -811,6 +860,7 @@ const robotsRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireContactLink: false,
   requireCanonical: false,
   requireNotFoundPage: false,
@@ -972,6 +1022,7 @@ const contactRequired = {
   requirePrivacyLink: false,
   requireLangSections: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireCanonical: false,
   requireNotFoundPage: false,
   requireRobots: false,
@@ -1020,6 +1071,7 @@ for (const [name, page] of [
 const langRequired = {
   requirePrivacyLink: false,
   requirePolicyDate: false,
+  requireIcons: false,
   requireCanonical: false,
   requireContactLink: false,
   requireNotFoundPage: false,
