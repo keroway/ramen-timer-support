@@ -21,6 +21,7 @@
 // トップに公式窓口宛ての mailto: 問い合わせリンクがあることも検証する (#306, #310)。
 // プライバシーポリシーに本文を持つ日英両方の言語セクションがあることも検証する (#311)。
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
+// 404 ページにも同じ導線があることを検証する (#347)。
 // プライバシーポリシーに最終更新日を表示する <time> があること (#318) と、その表示テキストが
 // datetime と一致すること (#329) も検証する。
 // プライバシーポリシーの日英それぞれの言語セクションに公式窓口宛ての mailto:
@@ -49,6 +50,8 @@ const NOINDEX_PAGES = new Map([
   ["privacy/index.html", false],
   ["404.html", true],
 ]);
+// /privacy/ へ遷移できるリンクが必須のページ (#312, #347)。
+const PRIVACY_LINK_PAGES = new Set(["index.html", "404.html"]);
 // プライバシーポリシーに必須の言語セクション (日英併記)。
 const POLICY_LANGS = ["ja", "en"];
 // canonical と og:url がページ自身の URL を指すべきページ。
@@ -790,7 +793,7 @@ export function checkInternalLinks(
     const resolveFrom = baseUrl(base, pageUrl);
     if (
       requirePrivacyLink &&
-      source === "index.html" &&
+      PRIVACY_LINK_PAGES.has(source) &&
       !usableLinks.some((h) => isPrivacyLink(siteOrigin, resolveFrom, h))
     ) {
       broken.push({ source, expected: "/privacy/ へのリンク" });
