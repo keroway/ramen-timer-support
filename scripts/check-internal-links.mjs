@@ -812,12 +812,13 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
       continue;
     }
     for (const loc of locs(root, "sitemap")) {
-      const missing = missingFile(distDir, siteOrigin, url, loc);
+      // 子サイトマップも完全な URL で書く (sitemaps.org) ので base なしで解釈する (#383)。
+      const missing = missingFile(distDir, siteOrigin, undefined, loc);
       if (missing !== null) {
         broken.push({ source, sitemap: loc, expected: missing });
         continue;
       }
-      const childUrl = new URL(loc, url);
+      const childUrl = new URL(loc);
       if (childUrl.origin !== siteOrigin) continue;
       const child = readSitemap(distDir, childUrl);
       if (!isSitemapElement(child.root, "urlset")) {

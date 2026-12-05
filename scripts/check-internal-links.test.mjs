@@ -1089,6 +1089,24 @@ test("sitemap index が参照する XML が欠落していれば報告する", (
   ]);
 });
 
+for (const loc of ["sitemap-0.xml", "/sitemap-0.xml"]) {
+  test(`sitemap index の相対 URL "${loc}" は実在しても報告する (#383)`, (t) => {
+    const { broken } = check(t, {
+      "index.html": "",
+      "robots.txt": robots,
+      "sitemap-index.xml": sitemapIndex.replace(`${ORIGIN}/sitemap-0.xml`, loc),
+      "sitemap-0.xml": urlset,
+    });
+    assert.deepEqual(broken, [
+      {
+        source: "sitemap-index.xml",
+        sitemap: loc,
+        expected: "(解釈できない URL)",
+      },
+    ]);
+  });
+}
+
 const missingDecl = {
   source: "robots.txt",
   expected: "同一オリジンの Sitemap 行",
