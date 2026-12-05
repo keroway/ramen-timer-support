@@ -72,7 +72,7 @@ const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 // コメントと、中身がテキスト扱いの要素は読み飛ばす。開始タグは引用符付き属性値ごと
 // 消費し、属性値内の "<a href>" を拾わない。
 const TOKEN =
-  /<!--(?:-?>|[\s\S]*?(?:-->|$))|<\/(?<end>[a-z][^\s/>]*)[^>]*>|<(?<raw>script|style|textarea|title)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?(?:<\/\k<raw>\s*>|$)|<(?<tag>[a-z][^\s/>]*)(?<attrs>(?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
+  /<!--(?:-?>|[\s\S]*?(?:-->|$))|<\/(?<end>[a-z][^\s/>]*)[^>]*>|<(?<raw>script|style|textarea|title)(?=[\s/>])(?<rawAttrs>(?:"[^"]*"|'[^']*'|[^'">])*)>[\s\S]*?(?:<\/\k<raw>\s*>|$)|<(?<tag>[a-z][^\s/>]*)(?<attrs>(?:"[^"]*"|'[^']*'|[^'">])*)>/gi;
 
 // 終了タグを持たない要素 (HTML Standard の void elements)。
 const VOID_TAGS = new Set(
@@ -270,6 +270,11 @@ export function findLinks(html) {
       }
     }
     const tag = groups.tag?.toLowerCase();
+    // 中身がテキスト扱いの要素も、自身の id はフラグメントの遷移先になる (#360)。
+    if (groups.raw !== undefined && templateDepth === 0) {
+      const rawId = parseAttrs(groups.rawAttrs).get("id");
+      if (rawId) ids.add(rawId);
+    }
     if (tag === undefined) continue;
     // <template> 要素自体は文書に現れるので、深さを増やす前に判定する。
     const inert = templateDepth > 0;
@@ -616,7 +621,12 @@ function missingAnchor(distDir, siteOrigin, baseHref, href) {
   const url = new URL(href, baseHref);
   const fragment = url.hash.slice(1);
   if (url.origin !== siteOrigin || fragment === "") return null;
-  if (fragment.toLowerCase() === "top") return null;
+  // "top" はパーセント復号後の値でも比較する (HTML Standard)。t / o / p の符号化
+  // だけを戻せば判定できるので、不正な符号化があっても例外は起きない。
+  const decoded = fragment.replace(/%([57]4|[46]f|[57]0)/gi, (_, hex) =>
+    String.fromCharCode(Number.parseInt(hex, 16))
+  );
+  if (decoded.toLowerCase() === "top") return null;
   const path = candidates(distDir, decodeURIComponent(url.pathname)).find(
     (p) => isInside(distDir, p) && isFile(p)
   );

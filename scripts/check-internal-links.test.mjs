@@ -81,10 +81,13 @@ test("遷移先にある id とパーセントエンコードした id のフラ
       `${ORIGIN}/privacy?a=1#main`,
       "/privacy#",
       "/privacy#TOP",
+      "/privacy#%74%6F%70",
+      "/privacy#message",
       "/favicon.svg#icon",
       "https://other.example/#missing"
     ),
-    "privacy/index.html": '<main id="main"></main><h2 id="本"></h2>',
+    "privacy/index.html":
+      '<main id="main"></main><h2 id="本"></h2><textarea id="message"><i></textarea>',
     "favicon.svg": "<svg/>",
   });
   assert.deepEqual(result, { count: 2, broken: [] });
