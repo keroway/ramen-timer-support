@@ -97,13 +97,17 @@ const CHAR_REF =
 
 // テキストが空白 (文字参照で表されたものを含む) 以外を持つか (#335)。
 function hasVisibleText(text) {
-  const decoded = text.replace(CHAR_REF, (ref, hex, dec) => {
+  return decodeCharRefs(text).trim() !== "";
+}
+
+// 数値文字参照を復号し、空白の名前付き参照は空白にする。
+function decodeCharRefs(text) {
+  return text.replace(CHAR_REF, (ref, hex, dec) => {
     if (hex === undefined && dec === undefined) return " ";
     const code = Number.parseInt(hex ?? dec, hex ? 16 : 10);
     // 範囲外の参照は U+FFFD として表示されるので、そのまま残す。
     return code <= 0x10ffff ? String.fromCodePoint(code) : ref;
   });
-  return decoded.trim() !== "";
 }
 
 // mailto: の宛先に公式窓口が含まれるか (#306, #310)。ドメインは大文字小文字を
@@ -251,7 +255,7 @@ export function findLinks(html) {
     if (templateDepth === 0 && end !== undefined) {
       if (/^h[1-6]$/.test(end)) inHeading = false;
       if (end === "h3" && itemHeading !== undefined) {
-        item = /^\s*(\d+)\./.exec(itemHeading)?.[1];
+        item = /^\s*(\d+)\./.exec(decodeCharRefs(itemHeading))?.[1];
         itemHeading = undefined;
       }
       if (section && end === "section") {
@@ -286,10 +290,11 @@ export function findLinks(html) {
     // <br> は表示を分断する。
     if (time && shown && tag === "br") time.text += "\n";
     if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
-    // h4 以下は項目内の小見出しなので、項目は区切らない。
-    if (!inert && /^h[1-3]$/.test(tag)) {
+    // 表示される h1〜h3 だけが項目を区切る (h4 以下は項目内の小見出し)。
+    // 項目の見出しは言語セクション内のものだけを読む。
+    if (shown && /^h[1-3]$/.test(tag)) {
       item = undefined;
-      itemHeading = shown && tag === "h3" ? "" : undefined;
+      itemHeading = section && tag === "h3" ? "" : undefined;
     }
     if (!inert && tag === "section") {
       if (section) section.depth += 1;

@@ -1357,6 +1357,33 @@ test("日英とも項目 1〜7 が揃っていれば通る (#356)", (t) => {
 });
 
 for (const [name, item] of [
+  ["番号を文字参照で書いた", "<h3>1&#46; 項目</h3><p>本文</p>"],
+  [
+    "途中に hidden の見出しがある",
+    "<h3>1. 項目</h3><div hidden><h3>補足</h3></div><p>本文</p>",
+  ],
+]) {
+  test(`項目 1 の${name}ポリシーは通る (#356)`, (t) => {
+    const items = policyItems({ 1: item });
+    const page = `${langSection("ja", items)}${langSection("en", items)}`;
+    const result = check(t, { "privacy/index.html": page }, itemsRequired);
+    assert.deepEqual(result.broken, []);
+  });
+}
+
+test("言語セクションの外の見出しは項目に数えない (#356)", (t) => {
+  const ja = langSection("ja", policyItems({ 1: "" })).replace(
+    "<h2>見出し</h2>",
+    "<p>本文</p>"
+  );
+  const page = `<h3>1. 項目</h3>${ja}${langSection("en", policyItems())}`;
+  const files = { "privacy/index.html": page };
+  assert.deepEqual(check(t, files, itemsRequired).broken, [
+    missingItem("ja", 1),
+  ]);
+});
+
+for (const [name, item] of [
   ["削除した", ""],
   ["見出しだけにした", "<h3>1. 項目</h3>"],
   ["本文だけにした", "<p>本文</p>"],
