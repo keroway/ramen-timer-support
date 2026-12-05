@@ -40,6 +40,8 @@
 // (#346)。
 // 日英それぞれの言語セクションに、番号付き (1〜7) の h3 見出しと本文を持つ項目が
 // 揃っていることも検証する (#356)。
+// 共有レイアウトを使う日本語ページのルート要素が lang="ja" であることも検証する
+// (#367)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -183,6 +185,8 @@ function trackSubtree(name) {
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
 export function findLinks(html) {
   const links = [];
+  // <html> の lang (#367)。
+  let rootLang;
   // links のうち template の中身でも hidden でも inert でもないもの (#312, #328)。
   const usableLinks = [];
   // template の中身でも hidden でも inert でもない公式窓口宛てのリンクがあるか
@@ -313,6 +317,7 @@ export function findLinks(html) {
         section = { lang: attrs.get("lang").toLowerCase(), depth: 1 };
       }
     }
+    if (!inert && tag === "html") rootLang ??= attrs.get("lang");
     const id = attrs.get("id");
     if (id && !inert) ids.add(id);
     // 自身か祖先が hidden (#298) か inert (#330) の main は、スキップ先として
@@ -414,6 +419,7 @@ export function findLinks(html) {
     bodyItems,
     contactLangs,
     hasDate,
+    rootLang,
   };
 }
 
@@ -894,6 +900,7 @@ export function checkInternalLinks(
     requirePrivacyLink = true,
     requirePolicyDate = true,
     requireIcons = true,
+    requireRootLang = true,
   } = {}
 ) {
   const broken = [];
@@ -925,7 +932,17 @@ export function checkInternalLinks(
       bodyItems,
       contactLangs,
       hasDate,
+      rootLang,
     } = findLinks(readFileSync(file, "utf8"));
+    // 対象は共有レイアウトの 3 ページ。言語タグは大文字小文字を区別しない
+    // (RFC 5646 §2.1.1)。
+    if (
+      requireRootLang &&
+      NOINDEX_PAGES.has(source) &&
+      rootLang?.toLowerCase() !== "ja"
+    ) {
+      broken.push({ source, expected: '<html lang="ja">' });
+    }
     if (requirePolicyDate && source === "privacy/index.html" && !hasDate) {
       broken.push({ source, expected: "最終更新日の <time datetime>" });
     }
