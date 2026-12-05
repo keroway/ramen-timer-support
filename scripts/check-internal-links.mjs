@@ -44,6 +44,8 @@
 // 揃っていることも検証する (#356)。
 // 共有レイアウトを使う日本語ページのルート要素が lang="ja" であることも検証する
 // (#367)。
+// トップとプライバシーポリシーに空でない共有用の og:title と og:description が
+// あることも検証する (#375)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -71,8 +73,11 @@ const PRIVACY_LINK_PAGES = new Set(["index.html", "404.html"]);
 const POLICY_LANGS = ["ja", "en"];
 // 各言語セクションに必須の項目の番号 (見出し 1〜7) (#356)。
 const POLICY_ITEMS = ["1", "2", "3", "4", "5", "6", "7"];
-// canonical と og:url がページ自身の URL を指すべきページ。
+// canonical と og:url がページ自身の URL を指すべきページ。og:title と
+// og:description (#375) もこのページに必須。
 const CANONICAL_PAGES = new Set(["index.html", "privacy/index.html"]);
+// 共有用のタイトルと説明の property。
+const OG_TEXT_PROPERTIES = ["og:title", "og:description"];
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 // コメントと、中身がテキスト扱いの要素は読み飛ばす。開始タグは引用符付き属性値ごと
@@ -216,6 +221,8 @@ export function findLinks(html) {
   let noindex = false;
   const canonicals = [];
   const ogUrls = [];
+  // og:title と og:description の { property, content } (#375)。
+  const ogTexts = [];
   const assets = [];
   let base;
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
@@ -345,6 +352,14 @@ export function findLinks(html) {
     if (!inert && tag === "meta" && attrs.get("property") === "og:url") {
       ogUrls.push(attrs.get("content") ?? "");
     }
+    if (
+      !inert &&
+      tag === "meta" &&
+      OG_TEXT_PROPERTIES.includes(attrs.get("property"))
+    ) {
+      const property = attrs.get("property");
+      ogTexts.push({ property, content: attrs.get("content") ?? "" });
+    }
     // none は noindex, nofollow と同じ意味。
     if (
       !inert &&
@@ -416,6 +431,7 @@ export function findLinks(html) {
     noindex,
     canonicals,
     ogUrls,
+    ogTexts,
     assets,
     bodyLangs,
     bodyItems,
@@ -893,6 +909,7 @@ function blockedPages(distDir) {
 // アイコン・スタイルシートの内容の不備は { source, rel, href, badContent, expected }、
 // スキップリンク・スタイルシートの link・og:image の meta 自体の欠落は
 // { source, expected }。canonical と og:url の欠落・不一致も { source, expected }。
+// og:title と og:description の欠落・空値も { source, expected }。
 export function checkInternalLinks(
   distDir,
   siteOrigin,
@@ -912,6 +929,7 @@ export function checkInternalLinks(
     requirePolicyDate = true,
     requireIcons = true,
     requireRootLang = true,
+    requireOgText = true,
   } = {}
 ) {
   const broken = [];
@@ -938,6 +956,7 @@ export function checkInternalLinks(
       noindex,
       canonicals,
       ogUrls,
+      ogTexts,
       assets,
       bodyLangs,
       bodyItems,
@@ -1034,6 +1053,18 @@ export function checkInternalLinks(
           continue;
         }
         broken.push({ source, expected: `${pageUrl.href} を指す ${tag}` });
+      }
+    }
+    if (requireOgText && CANONICAL_PAGES.has(source)) {
+      for (const property of OG_TEXT_PROPERTIES) {
+        const values = ogTexts.filter((m) => m.property === property);
+        if (
+          values.length > 0 &&
+          values.every((m) => hasVisibleText(m.content))
+        ) {
+          continue;
+        }
+        broken.push({ source, expected: `空でない ${property} の meta タグ` });
       }
     }
     for (const ogImage of ogImages) {

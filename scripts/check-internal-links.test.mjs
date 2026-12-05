@@ -42,6 +42,7 @@ const lenient = {
   requireSitemap: false,
   requireStylesheet: false,
   requireOgImage: false,
+  requireOgText: false,
 };
 function check(t, files, options = lenient) {
   const dist = mkdtempSync(join(tmpdir(), "links-"));
@@ -182,6 +183,7 @@ const skipRequired = {
   requireSitemap: false,
   requireStylesheet: false,
   requireOgImage: false,
+  requireOgText: false,
 };
 test("全ページに main へのスキップリンクがあれば通る", (t) => {
   const page = `${skip("#main")}<main id="main"></main>`;
@@ -574,6 +576,7 @@ const ogRequired = {
   requireSkipLink: false,
   requireSitemap: false,
   requireStylesheet: false,
+  requireOgText: false,
 };
 
 for (const [name, page] of [
@@ -592,6 +595,57 @@ for (const [name, page] of [
       pages.map((source) => ({ source, expected: "og:image の meta タグ" }))
     );
   });
+}
+
+const ogMeta = (property, content) =>
+  `<meta property="og:${property}" content="${content}">`;
+const ogTitle = ogMeta("title", "題名");
+const ogDescription = ogMeta("description", "説明");
+const ogText = `${ogTitle}${ogDescription}`;
+
+// og:title と og:description だけを本番と同じ既定値で検査する (#375)。
+const ogTextRequired = { ...lenient, requireOgText: true };
+const missingOgText = (source, property) => ({
+  source,
+  expected: `空でない og:${property} の meta タグ`,
+});
+
+for (const [name, page, missing] of [
+  ["両方あれば通る", ogText, []],
+  ["両方ないと失敗する", "", ["title", "description"]],
+  ["og:title がないと失敗する", ogDescription, ["title"]],
+  ["og:description がないと失敗する", ogTitle, ["description"]],
+  [
+    "値が空か空白だけだと失敗する",
+    `${ogMeta("title", "")}${ogMeta("description", " &nbsp;")}`,
+    ["title", "description"],
+  ],
+  [
+    "content 属性がないと失敗する",
+    `<meta property="og:title">${ogDescription}`,
+    ["title"],
+  ],
+  [
+    "template 内にしかないと失敗する",
+    `<template>${ogText}</template>`,
+    ["title", "description"],
+  ],
+  ["空の重複があると失敗する", `${ogText}${ogMeta("title", "")}`, ["title"]],
+]) {
+  for (const source of ["index.html", "privacy/index.html"]) {
+    test(`${source} の共有用タイトルと説明は${name} (#375)`, (t) => {
+      const files = {
+        "index.html": ogText,
+        "privacy/index.html": ogText,
+        "404.html": "",
+        [source]: page,
+      };
+      assert.deepEqual(
+        check(t, files, ogTextRequired).broken,
+        missing.map((property) => missingOgText(source, property))
+      );
+    });
+  }
 }
 
 const icon = (rel, href) => `<link rel="${rel}" href="${href}">`;
@@ -776,6 +830,7 @@ const stylesheetRequired = {
   requireSkipLink: false,
   requireSitemap: false,
   requireOgImage: false,
+  requireOgText: false,
 };
 const pageNames = ["404.html", "index.html", "privacy/index.html"];
 
@@ -1053,6 +1108,7 @@ const sitemapRequired = {
   requireSkipLink: false,
   requireStylesheet: false,
   requireOgImage: false,
+  requireOgText: false,
 };
 
 const canonical = (url) => `<link rel="canonical" href="${url}">`;
@@ -1074,6 +1130,7 @@ const canonicalRequired = {
   requireSitemap: false,
   requireStylesheet: false,
   requireOgImage: false,
+  requireOgText: false,
 };
 const top = `${ORIGIN}/`;
 const privacy = `${ORIGIN}/privacy/`;
@@ -1138,8 +1195,8 @@ test("本番の既定値で揃った成果物は通る", (t) => {
     ...iconFiles,
     "a.css": CSS,
     "404.html": `${page}<meta name="robots" content="noindex">${links("/", "/privacy")}`,
-    "index.html": `${page}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
-    "privacy/index.html": `${page}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
+    "index.html": `${page}${ogText}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
+    "privacy/index.html": `${page}${ogText}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
@@ -1178,6 +1235,7 @@ const robotsRequired = {
   requireSitemap: false,
   requireStylesheet: false,
   requireOgImage: false,
+  requireOgText: false,
 };
 const robotsMeta = (content) => `<meta name="robots" content="${content}">`;
 
@@ -1404,6 +1462,7 @@ const contactRequired = {
   requireSitemap: false,
   requireStylesheet: false,
   requireOgImage: false,
+  requireOgText: false,
 };
 
 for (const href of [
@@ -1494,6 +1553,7 @@ const langRequired = {
   requireSitemap: false,
   requireStylesheet: false,
   requireOgImage: false,
+  requireOgText: false,
 };
 
 test("日英の本文があれば入れ子の section でも通る (#311)", (t) => {
