@@ -5,6 +5,7 @@
 // href="#...") だけ、同じページに対応する id があることを検証する (#265)。
 // 各ページに <main> へ遷移するスキップリンクがあることも検証する (#271)。
 // 同一オリジンの og:image も dist/ 内のファイルを指すことを検証する (#266)。
+// そのファイルが画像であることも検証する (#341)。
 // 同一オリジンの rel=icon / apple-touch-icon の link も同様に検証する (#270)。
 // 同一オリジンの rel=stylesheet の link も同様に検証する (#276)。
 // robots.txt と同一オリジンの Sitemap 行があることも検証する (#277)。
@@ -385,6 +386,24 @@ function missingFile(distDir, siteOrigin, pageUrl, content) {
   return relative(distDir, path).split(sep).join("/");
 }
 
+// 共有画像として使えるラスター形式の先頭バイト (PNG / JPEG / GIF / WebP)。
+// 先頭を 16 進文字列にして照合する。
+const IMAGE_SIGNATURE =
+  /^(?:89504e470d0a1a0a|ffd8ff|47494638(?:37|39)61|52494646.{8}57454250)/;
+
+// 同一オリジンの og:image が画像でないファイル (ページの HTML など) を指して
+// いないか (#341)。拡張子ではなく内容で判定する。実在の確認は missingFile が先に
+// 行う。戻り値は不備の内容。外部オリジンか画像なら null。
+function nonImageFile(distDir, siteOrigin, pageUrl, content) {
+  const url = new URL(content, pageUrl);
+  if (url.origin !== siteOrigin) return null;
+  const path = join(distDir, decodeURIComponent(url.pathname));
+  if (IMAGE_SIGNATURE.test(readFileSync(path).toString("hex", 0, 12))) {
+    return null;
+  }
+  return `${relative(distDir, path).split(sep).join("/")} の画像データ`;
+}
+
 const XML_TOKEN =
   /<!--(?:(?!--)[\s\S])*-->|<\?[\s\S]*?\?>|<!\[CDATA\[(?<cdata>[\s\S]*?)\]\]>|<\/(?<close>[A-Za-z_:][\w.:-]*)\s*>|<(?<open>[A-Za-z_:][\w.:-]*)(?<attrs>(?:\s+[A-Za-z_:][\w.:-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(?<empty>\/?)>|(?<text>[^<]+)/y;
 const XML_ENTITY = /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([\da-fA-F]+));/g;
@@ -691,7 +710,9 @@ export function checkInternalLinks(
       }
     }
     for (const ogImage of ogImages) {
-      const expected = missingFile(distDir, siteOrigin, pageUrl, ogImage);
+      const expected =
+        missingFile(distDir, siteOrigin, pageUrl, ogImage) ??
+        nonImageFile(distDir, siteOrigin, pageUrl, ogImage);
       if (expected !== null) broken.push({ source, ogImage, expected });
     }
     for (const href of skipTargets) {
@@ -763,7 +784,7 @@ function main() {
     if (source === "robots.txt") ref = "サイトマップ宣言の不備";
     if (rel !== undefined) ref = `rel="${rel}" の参照切れ href="${href}"`;
     if (ogImage !== undefined) {
-      ref = `og:image の参照切れ content="${ogImage}"`;
+      ref = `og:image の参照先の不備 content="${ogImage}"`;
     }
     if (sitemap !== undefined) ref = `サイトマップの参照切れ "${sitemap}"`;
     console.error(`dist/${source}: ${ref} (欠落: ${expected})`);

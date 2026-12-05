@@ -340,15 +340,36 @@ test("相対リンクは base href を基準に解決する", (t) => {
 });
 
 const og = (content) => `<meta property="og:image" content="${content}">`;
+// PNG の先頭 8 バイト (署名)。
+const PNG = Buffer.from("89504e470d0a1a0a", "hex");
 
 test("実在する og:image と外部オリジンの og:image は通る", (t) => {
   const result = check(t, {
     "index.html": og(`${ORIGIN}/og-image.png`),
     "privacy/index.html": og("https://other.example/missing.png"),
-    "og-image.png": "",
+    "og-image.png": PNG,
   });
   assert.deepEqual(result, { count: 2, broken: [] });
 });
+
+for (const [name, target] of [
+  ["実在する HTML", "privacy/index.html"],
+  ["中身が HTML の .png", "fake.png"],
+  ["空の .png", "empty.png"],
+]) {
+  test(`${name}を指す og:image は失敗する (#341)`, (t) => {
+    const ogImage = `${ORIGIN}/${target}`;
+    const { broken } = check(t, {
+      "index.html": og(ogImage),
+      "privacy/index.html": "<p>x</p>",
+      "fake.png": "<!doctype html>",
+      "empty.png": "",
+    });
+    assert.deepEqual(broken, [
+      { source: "index.html", ogImage, expected: `${target} の画像データ` },
+    ]);
+  });
+}
 
 test("og:image が欠落していれば参照元と欠落画像を報告する", (t) => {
   const ogImage = `${ORIGIN}/og-image.png`;
@@ -394,7 +415,7 @@ for (const [name, page] of [
   test(`画像が残っていても${name}ページは名前を報告する`, (t) => {
     const pages = ["404.html", "index.html", "privacy/index.html"];
     const files = Object.fromEntries(pages.map((p) => [p, page]));
-    const { broken } = check(t, { ...files, "og-image.png": "" }, ogRequired);
+    const { broken } = check(t, { ...files, "og-image.png": PNG }, ogRequired);
     assert.deepEqual(
       broken.sort((a, b) => a.source.localeCompare(b.source)),
       pages.map((source) => ({ source, expected: "og:image の meta タグ" }))
