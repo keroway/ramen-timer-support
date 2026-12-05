@@ -599,11 +599,42 @@ test("画面用の stylesheet があれば印刷用を併設しても通る", (t
 });
 
 const robots = `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap-index.xml\n`;
-const sitemapIndex = `<sitemapindex><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`;
+const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+const sitemapIndex = `<sitemapindex xmlns="${SITEMAP_NS}"><sitemap><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap></sitemapindex>`;
 // ほとんどの fixture が index.html だけを持つので、掲載先はトップにする。
 const urlsetOf = (...locs) =>
-  `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locs.map((l) => `<url><loc>${l}</loc></url>`).join("")}</urlset>`;
+  `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="${SITEMAP_NS}">${locs.map((l) => `<url><loc>${l}</loc></url>`).join("")}</urlset>`;
 const urlset = urlsetOf(`${ORIGIN}/`);
+
+for (const [label, file, expected] of [
+  ["sitemap index", "sitemap-index.xml", "XML の urlset か sitemapindex"],
+  ["URL 一覧", "sitemap-0.xml", "XML の urlset"],
+]) {
+  test(`${label} の名前空間だけが違えば報告する (#324)`, (t) => {
+    const files = {
+      "index.html": "",
+      "robots.txt": robots,
+      "sitemap-index.xml": sitemapIndex,
+      "sitemap-0.xml": urlset,
+    };
+    files[file] = files[file].replace("/sitemap/0.9", "/sitemap/0.8");
+    assert.deepEqual(check(t, files).broken, [{ source: file, expected }]);
+  });
+}
+
+test("名前空間を上書きした url の掲載先は数えない (#324)", (t) => {
+  const files = {
+    "index.html": "",
+    "robots.txt": robots,
+    "sitemap-index.xml": sitemapIndex,
+    "sitemap-0.xml": urlset.replace("<url>", `<url xmlns="urn:other">`),
+  };
+  const { broken } = check(t, files, { ...lenient, requireSitemap: true });
+  assert.deepEqual(broken, [
+    { source: "robots.txt", expected: "サイトマップの /" },
+    { source: "robots.txt", expected: "サイトマップの /privacy/" },
+  ]);
+});
 
 test("サイトマップが揃っていて外部オリジンの宣言があっても通る", (t) => {
   const result = check(t, {
