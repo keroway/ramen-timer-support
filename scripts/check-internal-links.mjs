@@ -336,6 +336,8 @@ export function findLinks(html) {
     if (
       mainDepth > 0 &&
       templateDepth === 0 &&
+      // スクリプト有効時、noscript の中身はテキスト扱いで表示されない。
+      noscriptDepth === 0 &&
       !hidden.inside() &&
       !details.hides() &&
       hasVisibleText(html.slice(textStart, index))

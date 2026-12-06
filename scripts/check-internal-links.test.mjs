@@ -2301,6 +2301,11 @@ for (const [name, page, ok] of [
     false,
   ],
   [
+    "noscript の中にしか本文がないと失敗する",
+    mainOf("<h1>見出し</h1><noscript><p>本文</p></noscript>"),
+    false,
+  ],
+  [
     "main の外にしか本文がないと失敗する",
     `<h1>見出し</h1><p>本文</p><main id="main"></main>`,
     false,
