@@ -1519,6 +1519,29 @@ test("サイトマップに実在する画像をページとして掲載する�
   ]);
 });
 
+const validUrlset = urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`);
+const twoLocs = `<loc>${ORIGIN}/</loc><loc>${ORIGIN}/privacy/</loc>`;
+for (const [name, file, entry, extra] of [
+  ["loc のない url", "sitemap-0.xml", "url", "<url/>"],
+  ["loc が重複した url", "sitemap-0.xml", "url", `<url>${twoLocs}</url>`],
+  ["loc のない sitemap", "sitemap-index.xml", "sitemap", "<sitemap/>"],
+  [
+    "loc が重複した sitemap",
+    "sitemap-index.xml",
+    "sitemap",
+    `<sitemap><loc>${ORIGIN}/sitemap-0.xml</loc><loc>${ORIGIN}/sitemap-0.xml</loc></sitemap>`,
+  ],
+]) {
+  test(`正常なエントリに混ざった${name}は報告する (#394)`, (t) => {
+    const files = withSitemap(validUrlset);
+    const root = entry === "url" ? "</urlset>" : "</sitemapindex>";
+    files[file] = files[file].replace(root, `${extra}${root}`);
+    assert.deepEqual(check(t, files, sitemapRequired).broken, [
+      { source: file, expected: `<${entry}> ごとに 1 つの <loc>` },
+    ]);
+  });
+}
+
 test("相対指定と空の掲載先は報告する", (t) => {
   const { broken } = check(t, withSitemap(urlsetOf("/privacy/", "")));
   assert.deepEqual(
