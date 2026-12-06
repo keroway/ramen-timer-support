@@ -453,6 +453,16 @@ for (const [name, body, ok] of [
     false,
   ],
   [
+    "svg の自己終了を含む閉じた details の外の",
+    `<details><summary>s</summary><svg aria-hidden="true" /></details>${skipLink}`,
+    true,
+  ],
+  [
+    "空の template を含む閉じた details の外の",
+    `<details><summary>s</summary><template></template></details>${skipLink}`,
+    true,
+  ],
+  [
     "閉じた details の外の",
     `<details><summary>s</summary></details>${skipLink}`,
     true,

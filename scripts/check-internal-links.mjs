@@ -210,8 +210,10 @@ function trackDetails() {
   return {
     // 現在位置が、閉じた details の隠れた部分にあるか。
     hides: () => stack.some((d) => !d.open && d.summary !== "in"),
-    open(tag, attrs) {
-      if (VOID_TAGS.has(tag)) return;
+    // template の終了タグは呼び出し側が消費するので、template は数えない。
+    // SVG / MathML の自己終了タグ (selfClosing) には終了タグがない。
+    open(tag, attrs, selfClosing) {
+      if (VOID_TAGS.has(tag) || tag === "template" || selfClosing) return;
       for (const d of stack) {
         if (tag === "summary" && d === stack.at(-1) && d.depth === 1) {
           d.summary ??= "in";
@@ -363,7 +365,7 @@ export function findLinks(html) {
       hidden.open(tag, attrs);
       inertAttr.open(tag, attrs);
       inClosedDetails = details.hides();
-      details.open(tag, attrs);
+      details.open(tag, attrs, /\/\s*$/.test(groups.attrs));
     }
     const shown = !inert && !inHidden && !attrs.has("hidden");
     if (time && !inert && tag === "time") time.depth += 1;
