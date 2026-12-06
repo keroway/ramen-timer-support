@@ -3,7 +3,8 @@
 // script を検知でき、許可すべきものは誤検知しないことを確認する。
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import {
   checkCspPolicy,
@@ -22,6 +23,36 @@ test("実パスでもシンボリックリンク経由でも同じ違反を報�
   for (const { status, stderr } of results) {
     assert.equal(status, 1);
     assert.match(stderr, /style/);
+  }
+});
+
+const runWithDistHeaders = (t, mutate) =>
+  runViaBothPaths(t, "check-csp-scripts.mjs", "<p>x</p>", (dist) =>
+    mutate?.(join(dist, "_headers"))
+  );
+
+test("dist/_headers が正常なコピーなら通る (#392)", (t) => {
+  for (const { status, stderr } of runWithDistHeaders(t)) {
+    assert.equal(status, 0, stderr);
+  }
+});
+
+test("dist/_headers の欠落は失敗する (#392)", (t) => {
+  for (const { status, stderr } of runWithDistHeaders(t, rmSync)) {
+    assert.equal(status, 1);
+    assert.match(stderr, /dist\/_headers: ファイルがありません/);
+  }
+});
+
+test("dist/_headers の CSP の欠落は失敗する (#392)", (t) => {
+  const dropCsp = (path) =>
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(/^.*Content-Security-Policy.*$/gm, "")
+    );
+  for (const { status, stderr } of runWithDistHeaders(t, dropCsp)) {
+    assert.equal(status, 1);
+    assert.match(stderr, /dist\/_headers: Content-Security-Policy/);
   }
 });
 
