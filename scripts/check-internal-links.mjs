@@ -594,7 +594,18 @@ const PNG_CHANNELS = new Map([
   [6, 4],
 ]);
 
-// 画素データを展開でき、非インターレースなら IHDR の寸法ぶんあるか。
+// Adam7 の 7 パス [x 開始, y 開始, x 間隔, y 間隔] (W3C PNG, 8.2)。
+const ADAM7 = [
+  [0, 0, 8, 8],
+  [4, 0, 8, 8],
+  [0, 4, 4, 8],
+  [2, 0, 4, 4],
+  [0, 2, 2, 4],
+  [1, 0, 2, 2],
+  [0, 1, 1, 2],
+];
+
+// 画素データを展開でき、IHDR の寸法ぶんあるか (#407)。
 function hasPixels(header, data) {
   const width = header.readUInt32BE(0);
   const height = header.readUInt32BE(4);
@@ -607,9 +618,18 @@ function hasPixels(header, data) {
   } catch {
     return false;
   }
-  if (header[12] !== 0) return size > 0;
   // 各走査線はフィルタ種別の 1 バイトで始まる。
-  return size === height * (1 + Math.ceil((width * channels * depth) / 8));
+  const rows = (w, h) => h * (1 + Math.ceil((w * channels * depth) / 8));
+  if (header[12] === 0) return size === rows(width, height);
+  // インターレース方式は 0 (なし) と 1 (Adam7) だけが定義されている。
+  if (header[12] !== 1) return false;
+  let expected = 0;
+  for (const [x, y, dx, dy] of ADAM7) {
+    // 画素のないパスにはデータも走査線も存在しない。
+    if (width <= x || height <= y) continue;
+    expected += rows(Math.ceil((width - x) / dx), Math.ceil((height - y) / dy));
+  }
+  return size === expected;
 }
 
 // IHDR から IEND までのチャンクが欠けず壊れず、画素データがある PNG か (#351)。

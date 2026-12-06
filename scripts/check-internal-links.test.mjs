@@ -622,6 +622,42 @@ for (const [name, image] of [
   });
 }
 
+// 2x2 の 8 ビットグレースケール。Adam7 は 1x1 + 1x1 + 2x1 の 3 パスで 7 バイト。
+const interlaced = (method, bytes) =>
+  Buffer.concat([
+    SIGNATURE,
+    chunk("IHDR", Buffer.from(`000000020000000208000000${method}`, "hex")),
+    chunk("IDAT", deflateSync(Buffer.alloc(bytes))),
+    IEND,
+  ]);
+
+for (const [name, image] of [
+  ["画素データが1バイトしかないインターレース", interlaced("01", 1)],
+  ["インターレース方式が未定義", interlaced("02", 1)],
+  ["未定義の方式で非インターレースの長さ", interlaced("02", 6)],
+  ["Adam7 のパスより短い", interlaced("01", 6)],
+  ["Adam7 のパスより長い", interlaced("01", 8)],
+]) {
+  test(`${name} PNG を指す og:image は失敗する (#407)`, (t) => {
+    const ogImage = `${ORIGIN}/og-image.png`;
+    const { broken } = check(t, {
+      "index.html": og(ogImage),
+      "og-image.png": image,
+    });
+    assert.deepEqual(broken, [
+      { source: "index.html", ogImage, expected: "og-image.png の画像データ" },
+    ]);
+  });
+}
+
+test("寸法ぶんの画素がある Adam7 インターレース PNG は通る (#407)", (t) => {
+  const result = check(t, {
+    "index.html": og(`${ORIGIN}/og-image.png`),
+    "og-image.png": interlaced("01", 7),
+  });
+  assert.deepEqual(result, { count: 1, broken: [] });
+});
+
 test("実在する og:image と外部オリジンの og:image は通る", (t) => {
   const result = check(t, {
     "index.html": og(`${ORIGIN}/og-image.png`),
