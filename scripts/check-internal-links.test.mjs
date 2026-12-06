@@ -1565,6 +1565,41 @@ for (const [name, xml] of [
   });
 }
 
+const withUrlsetAttr = (value) =>
+  withSitemap(
+    validUrlset.replace("<urlset ", `<urlset data-label="${value}" `)
+  );
+
+for (const value of ["A &unknown; B", "A & B", "&#x110000;"]) {
+  test(`サイトマップの属性値の不正な参照 ${value} は報告する (#398)`, (t) => {
+    assert.deepEqual(check(t, withUrlsetAttr(value)).broken, [
+      { source: "sitemap-0.xml", expected: "XML の urlset" },
+    ]);
+  });
+}
+
+test("サイトマップの属性値の定義済み参照と文字参照は通る (#398)", (t) => {
+  const files = withUrlsetAttr("&amp;&lt;&gt;&quot;&apos;&#65;&#x41;");
+  assert.deepEqual(check(t, files, sitemapRequired).broken, []);
+});
+
+test("favicon.svg の属性値に未宣言の実体参照があれば失敗する (#398)", (t) => {
+  const files = {
+    ...iconFiles,
+    "favicon.svg": `<svg xmlns="http://www.w3.org/2000/svg" aria-label='A &unknown; B'/>`,
+    "index.html": bothIcons,
+  };
+  assert.deepEqual(check(t, files).broken, [
+    {
+      source: "index.html",
+      rel: "icon",
+      href: "/favicon.svg",
+      badContent: true,
+      expected: "favicon.svg の SVG データ",
+    },
+  ]);
+});
+
 test("robots.txt が直接案内する XML でないサイトマップは報告する", (t) => {
   const { broken } = check(t, {
     ...withSitemap(urlset),
