@@ -276,6 +276,8 @@ export function findLinks(html) {
   const ogUrls = [];
   // og:title と og:description の { property, content } (#375)。
   const ogTexts = [];
+  // meta name="description" の content (#408)。
+  const metaDescriptions = [];
   const assets = [];
   let base;
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
@@ -420,6 +422,13 @@ export function findLinks(html) {
     if (
       !inert &&
       tag === "meta" &&
+      attrs.get("name")?.toLowerCase() === "description"
+    ) {
+      metaDescriptions.push(attrs.get("content") ?? "");
+    }
+    if (
+      !inert &&
+      tag === "meta" &&
       attrs.get("name")?.toLowerCase() === "viewport"
     ) {
       viewports.push(attrs.get("content") ?? "");
@@ -499,6 +508,7 @@ export function findLinks(html) {
     canonicals,
     ogUrls,
     ogTexts,
+    metaDescriptions,
     assets,
     bodyLangs,
     bodyItems,
@@ -1050,6 +1060,7 @@ export function checkInternalLinks(
     requireRootLang = true,
     requireOgText = true,
     requireViewport = true,
+    requireMetaDescription = true,
   } = {}
 ) {
   const broken = [];
@@ -1078,6 +1089,7 @@ export function checkInternalLinks(
       canonicals,
       ogUrls,
       ogTexts,
+      metaDescriptions,
       assets,
       bodyLangs,
       bodyItems,
@@ -1203,6 +1215,19 @@ export function checkInternalLinks(
         }
         broken.push({ source, expected: `空でない ${property} の meta タグ` });
       }
+    }
+    if (
+      requireMetaDescription &&
+      CANONICAL_PAGES.has(source) &&
+      !(
+        metaDescriptions.length > 0 &&
+        metaDescriptions.every((c) => hasVisibleText(c))
+      )
+    ) {
+      broken.push({
+        source,
+        expected: '空でない name="description" の meta タグ',
+      });
     }
     for (const ogImage of ogImages) {
       const expected =
