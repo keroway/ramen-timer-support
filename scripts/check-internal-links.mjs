@@ -17,7 +17,8 @@
 // 各ページに同一オリジンの rel=stylesheet の link があることも検証する (#282)。
 // サイトマップは XML として読み、urlset の同一オリジンの <loc> が dist/ のページを
 // 指すことを検証する (#283)。要素はサイトマップの名前空間に属するものだけを
-// 数える (#324)。掲載先の成果物は HTML に限る (#379)。
+// 数える (#324)。掲載先の成果物は HTML に限る (#379)。<url> と <sitemap> は
+// <loc> をちょうど 1 つ持つ (#394)。
 // サイトマップ群に / と /privacy/ が掲載されていることも検証する (#286)。
 // noindex 必須の 404 ページが掲載されていないことも検証する (#352)。
 // 各ページに og:image の meta タグがあることも検証する (#292)。
@@ -674,6 +675,18 @@ function locs(root, entry) {
     .map((loc) => loc.text.trim());
 }
 
+// root 直下の entry 要素は <loc> をちょうど 1 つ持つ (sitemaps.org) (#394)。
+// locs は平坦に集めるので、欠落と重複はここで報告する。
+function wrongLocCounts(source, root, entry) {
+  return root.children
+    .filter((child) => isSitemapElement(child, entry))
+    .filter(
+      (child) =>
+        child.children.filter((c) => isSitemapElement(c, "loc")).length !== 1
+    )
+    .map(() => ({ source, expected: `<${entry}> ごとに 1 つの <loc>` }));
+}
+
 // ページの URL は candidates の規則で解決する。戻り値は欠落内容。
 // 外部オリジンか実在すれば null。
 function missingPage(distDir, siteOrigin, baseHref, href) {
@@ -770,7 +783,7 @@ function isNonHtmlTarget(distDir, siteOrigin, loc) {
 // urlset の <loc> (ページ URL) を照合し、同一オリジンの掲載先を listed に集める
 // (#283, #286)。
 function brokenPages(distDir, siteOrigin, source, root, listed) {
-  const broken = [];
+  const broken = wrongLocCounts(source, root, "url");
   for (const loc of locs(root, "url")) {
     if (URL.canParse(loc)) {
       const url = new URL(loc);
@@ -838,6 +851,7 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
       broken.push({ source, expected: "XML の urlset か sitemapindex" });
       continue;
     }
+    broken.push(...wrongLocCounts(source, root, "sitemap"));
     for (const loc of locs(root, "sitemap")) {
       // 子サイトマップも完全な URL で書く (sitemaps.org) ので base なしで解釈する (#383)。
       const missing = missingFile(distDir, siteOrigin, undefined, loc);
