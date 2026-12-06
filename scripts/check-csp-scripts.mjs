@@ -62,6 +62,96 @@ export function extractCsp(headersText) {
   return null;
 }
 
+// _headers をパスごとのヘッダー表 (名前は小文字、同名は最初の行) に分解する (#402)。
+function parseHeaderBlocks(headersText) {
+  const blocks = new Map();
+  let current = null;
+  for (const line of headersText.split(/\r?\n/)) {
+    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+    if (!/^\s/.test(line)) {
+      const path = line.trim();
+      current = blocks.get(path) ?? new Map();
+      blocks.set(path, current);
+      continue;
+    }
+    const m = /^\s*([^:\s]+)\s*:\s*(.*)$/.exec(line);
+    if (!m || !current) continue;
+    const name = m[1].toLowerCase();
+    current.set(name, [...(current.get(name) ?? []), m[2].trim()]);
+  }
+  return blocks;
+}
+
+// Cache-Control / HSTS の値をカンマ区切りのディレクティブに分解する。引用文字列内の
+// カンマは区切りにしない (extension="x, immutable" を immutable と誤認しない)。
+// Cache-Control は "," 区切り、Strict-Transport-Security は ";" 区切り (RFC 6797)。
+function parseDirectives(value, sep = ",") {
+  const directives = [];
+  let buf = "";
+  let quoted = false;
+  for (const ch of `${value ?? ""}${sep}`) {
+    if (ch === '"') quoted = !quoted;
+    if (ch === sep && !quoted) {
+      const [name, ...rest] = buf.split("=");
+      if (name.trim() !== "")
+        directives.push([name.trim().toLowerCase(), rest.join("=").trim()]);
+      buf = "";
+    } else buf += ch;
+  }
+  return directives;
+}
+
+// max-age は数字のみの値を要求する (63072000s のような不正値は無視されるため)。
+function maxAgeOf(value, sep = ",") {
+  const found = parseDirectives(value, sep).find(
+    ([name]) => name === "max-age"
+  );
+  return found && /^\d+$/.test(found[1]) ? Number(found[1]) : null;
+}
+
+// CSP 以外のセキュリティヘッダーとキャッシュ設定の欠落・緩和を検出する (#402)。
+export function checkHeaders(headersText) {
+  const blocks = parseHeaderBlocks(headersText);
+  const violations = [];
+  // Cloudflare Pages は同名ヘッダーの重複値をカンマで結合するため、重複は検査対象の
+  // ヘッダーを壊しうる。重複したら値を採用せず違反として報告する。
+  const get = (path, name) => {
+    const values = blocks.get(path)?.get(name.toLowerCase());
+    if (values && values.length > 1) {
+      violations.push(`${path} の ${name} が重複しています`);
+      return undefined;
+    }
+    return values?.[0];
+  };
+  const YEAR = 31536000;
+
+  if (get("/*", "X-Frame-Options")?.toUpperCase() !== "DENY")
+    violations.push("/* の X-Frame-Options は DENY が必要です");
+  if (get("/*", "X-Content-Type-Options")?.toLowerCase() !== "nosniff")
+    violations.push("/* の X-Content-Type-Options は nosniff が必要です");
+  for (const name of ["Referrer-Policy", "Permissions-Policy"]) {
+    if (!get("/*", name)) violations.push(`/* の ${name} がありません`);
+  }
+  const hsts = maxAgeOf(get("/*", "Strict-Transport-Security"), ";");
+  if (hsts === null || hsts < YEAR)
+    violations.push(
+      `/* の Strict-Transport-Security は max-age=${YEAR} 以上が必要です`
+    );
+  if (get("/*.html", "Cache-Control")?.toLowerCase() !== "no-cache")
+    violations.push("/*.html の Cache-Control は no-cache が必要です");
+  const astro = get("/_astro/*", "Cache-Control") ?? "";
+  const astroAge = maxAgeOf(astro);
+  if (
+    !parseDirectives(astro).some(([name]) => name === "immutable") ||
+    astroAge === null ||
+    astroAge < YEAR
+  )
+    violations.push(
+      `/_astro/* の Cache-Control は immutable かつ max-age=${YEAR} 以上が必要です`
+    );
+  return violations;
+}
+
 // script-src / style-src が 'self' のみであることを検証する。以降の HTML 検査は
 // この前提 (同一オリジンのみ・インライン不可) をハードコードしているため、
 // _headers 側が緩められたら失敗させる。
@@ -449,9 +539,11 @@ function main() {
   // デプロイされるのは dist/ なので、ソースに加えて成果物の _headers も検証する (#392)。
   for (const name of ["public/_headers", "dist/_headers"]) {
     const path = join(ROOT, name);
-    const violations = existsSync(path)
-      ? checkCspPolicy(extractCsp(readFileSync(path, "utf8")))
-      : ["ファイルがありません"];
+    let violations = ["ファイルがありません"];
+    if (existsSync(path)) {
+      const text = readFileSync(path, "utf8");
+      violations = [...checkCspPolicy(extractCsp(text)), ...checkHeaders(text)];
+    }
     for (const v of violations) {
       console.error(`${name}: ${v}`);
       failures += 1;
