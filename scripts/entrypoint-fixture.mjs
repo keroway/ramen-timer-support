@@ -17,7 +17,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 // リポジトリの検査に必要な部分と html を一時ディレクトリに置き、script を起動する。
-export function runViaBothPaths(t, script, html) {
+// mutate は起動前に dist/ を書き換える (#392)。
+export function runViaBothPaths(t, script, html, mutate) {
   // macOS の tmpdir はそれ自体がリンクなので、実パスに解決してから使う。
   const base = realpathSync(mkdtempSync(join(tmpdir(), "entry-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -28,6 +29,9 @@ export function runViaBothPaths(t, script, html) {
   }
   mkdirSync(join(real, "dist"));
   writeFileSync(join(real, "dist", "index.html"), html);
+  // astro build と同じく public/_headers を dist/ に置く。
+  cpSync(join(real, "public", "_headers"), join(real, "dist", "_headers"));
+  mutate?.(join(real, "dist"));
   symlinkSync(real, alias, "dir");
   return [real, alias].map((dir) =>
     spawnSync(process.execPath, [join(dir, "scripts", script)], {

@@ -6,7 +6,7 @@
 // 許可: 同一オリジンの src 付き script / 実行されないデータブロック (type が JS 以外)。
 // CSP の script-src を変更する場合は、この検査も合わせて更新する。
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -67,7 +67,7 @@ export function extractCsp(headersText) {
 // _headers 側が緩められたら失敗させる。
 export function checkCspPolicy(csp) {
   if (csp === null) {
-    return ["public/_headers に Content-Security-Policy がありません"];
+    return ["Content-Security-Policy がありません"];
   }
   const directives = new Map();
   for (const part of csp.split(";")) {
@@ -446,12 +446,16 @@ export function* htmlFiles(dir) {
 function main() {
   const siteOrigin = readSiteOrigin();
   let failures = 0;
-  const csp = extractCsp(
-    readFileSync(join(ROOT, "public", "_headers"), "utf8")
-  );
-  for (const v of checkCspPolicy(csp)) {
-    console.error(`public/_headers: ${v}`);
-    failures += 1;
+  // デプロイされるのは dist/ なので、ソースに加えて成果物の _headers も検証する (#392)。
+  for (const name of ["public/_headers", "dist/_headers"]) {
+    const path = join(ROOT, name);
+    const violations = existsSync(path)
+      ? checkCspPolicy(extractCsp(readFileSync(path, "utf8")))
+      : ["ファイルがありません"];
+    for (const v of violations) {
+      console.error(`${name}: ${v}`);
+      failures += 1;
+    }
   }
   let count = 0;
   for (const file of htmlFiles(DIST)) {
