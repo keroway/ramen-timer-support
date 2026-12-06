@@ -1523,6 +1523,33 @@ for (const [name, html, ok] of [
   ["固定幅", viewport("width=1024"), false],
   ["template 内だけの指定", `<template>${deviceViewport}</template>`, false],
   ["固定幅との重複", `${deviceViewport}${viewport("width=1024")}`, false],
+  [
+    "拡大の無効化と倍率 1 の併記",
+    viewport(
+      "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    ),
+    false,
+  ],
+  ["user-scalable=no", viewport("width=device-width, user-scalable=no"), false],
+  ["user-scalable=0", viewport("width=device-width, user-scalable=0"), false],
+  ["maximum-scale=1", viewport("width=device-width, maximum-scale=1"), false],
+  ["maximum-scale=2", viewport("width=device-width, maximum-scale=2"), false],
+  [
+    "数値でない maximum-scale",
+    viewport("width=device-width, maximum-scale=yes"),
+    false,
+  ],
+  [
+    "制限の重複",
+    `${deviceViewport}${viewport("width=device-width, user-scalable=no")}`,
+    false,
+  ],
+  [
+    "user-scalable=yes",
+    viewport("width=device-width, user-scalable=yes"),
+    true,
+  ],
+  ["maximum-scale=5", viewport("width=device-width, maximum-scale=5"), true],
 ]) {
   test(`viewport: ${name} (#387)`, (t) => {
     const pages = ["404.html", "index.html", "privacy/index.html"];
