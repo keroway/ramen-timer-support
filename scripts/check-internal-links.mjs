@@ -618,6 +618,17 @@ function decodeEntities(text) {
   });
 }
 
+// すべての & が定義済みの実体参照か範囲内の文字参照なら true。
+function hasValidReferences(text) {
+  if (text.replace(XML_ENTITY, "").includes("&")) return false;
+  try {
+    decodeEntities(text);
+    return true;
+  } catch {
+    return false; // 範囲外の文字参照
+  }
+}
+
 // サイトマップに必要な範囲の整形式チェック (DOCTYPE は非対応)。
 // 戻り値はルート要素 { name, ns, children, text }。整形式でなければ null。
 // ns は既定の名前空間で、接頭辞付きの名前は解決しない。
@@ -636,6 +647,8 @@ function parseXml(source) {
       const list = [...attrs.matchAll(XML_ATTR)];
       // 同じ開始タグ内の同名属性は整形式でない (XML 1.0 の Unique Att Spec)。
       if (new Set(list.map((a) => a[1])).size !== list.length) return null;
+      // 属性値の実体参照も本文と同じ基準で検証する。
+      if (list.some((a) => !hasValidReferences(a[2] ?? a[3]))) return null;
       const xmlns = list.find((a) => a[1] === "xmlns");
       const ns = xmlns ? (xmlns[2] ?? xmlns[3]) : parent.ns;
       const element = { name: open, ns, children: [], text: "" };
@@ -649,12 +662,8 @@ function parseXml(source) {
       parent.text += cdata;
     } else if (text !== undefined) {
       if (stack.length === 1 && text.trim() !== "") return null;
-      if (text.replace(XML_ENTITY, "").includes("&")) return null;
-      try {
-        parent.text += decodeEntities(text);
-      } catch {
-        return null; // 範囲外の文字参照
-      }
+      if (!hasValidReferences(text)) return null;
+      parent.text += decodeEntities(text);
     }
   }
   if (stack.length !== 1 || document.children.length !== 1) return null;
