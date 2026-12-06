@@ -789,24 +789,44 @@ for (const [name, page, missing] of [
 // meta name="description" だけを本番と同じ既定値で検査する (#408)。
 const metaDescRequired = { ...lenient, requireMetaDescription: true };
 const metaDesc = (content) => `<meta name="description" content="${content}">`;
+const headOf = (html) => `<head>${html}</head>`;
 
 for (const [name, page, fails] of [
-  ["あれば通る", metaDesc("説明"), false],
-  ["なければ失敗する", "", true],
-  ["空か空白だけだと失敗する", metaDesc(" &nbsp;"), true],
-  ["content 属性がないと失敗する", '<meta name="description">', true],
+  ["あれば通る", headOf(metaDesc("説明")), false],
+  ["なければ失敗する", headOf(""), true],
+  ["空か空白だけだと失敗する", headOf(metaDesc(" &nbsp;")), true],
+  ["content 属性がないと失敗する", headOf('<meta name="description">'), true],
   [
     "template 内にしかないと失敗する",
-    `<template>${metaDesc("説明")}</template>`,
+    headOf(`<template>${metaDesc("説明")}</template>`),
     true,
   ],
-  ["空の重複があると失敗する", `${metaDesc("説明")}${metaDesc("")}`, true],
+  [
+    "空の重複があると失敗する",
+    headOf(`${metaDesc("説明")}${metaDesc("")}`),
+    true,
+  ],
+  [
+    "body 内にしかないと失敗する",
+    `${headOf("")}<body>${metaDesc("説明")}</body>`,
+    true,
+  ],
+  [
+    "noscript 内にしかないと失敗する",
+    headOf(`<noscript>${metaDesc("説明")}</noscript>`),
+    true,
+  ],
+  [
+    "noscript の後にあれば通る",
+    headOf(`<noscript><style></style></noscript>${metaDesc("説明")}`),
+    false,
+  ],
 ]) {
   for (const source of ["index.html", "privacy/index.html"]) {
     test(`${source} の meta description は${name} (#408)`, (t) => {
       const files = {
-        "index.html": metaDesc("説明"),
-        "privacy/index.html": metaDesc("説明"),
+        "index.html": headOf(metaDesc("説明")),
+        "privacy/index.html": headOf(metaDesc("説明")),
         "404.html": "",
         [source]: page,
       };
@@ -1411,8 +1431,8 @@ test("本番の既定値で揃った成果物は通る", (t) => {
     ...iconFiles,
     "a.css": CSS,
     "404.html": `${page}<meta name="robots" content="noindex">${links("/", "/privacy")}`,
-    "index.html": `${page}${ogText}${metaDesc("説明")}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
-    "privacy/index.html": `${page}${ogText}${metaDesc("説明")}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
+    "index.html": `${page}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
+    "privacy/index.html": `${page}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),

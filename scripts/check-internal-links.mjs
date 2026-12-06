@@ -278,6 +278,10 @@ export function findLinks(html) {
   const ogTexts = [];
   // meta name="description" の content (#408)。
   const metaDescriptions = [];
+  // <head> の中か、<noscript> の中か (#408)。スクリプト有効時に noscript の中身は
+  // テキスト扱いで、body の meta は description として働かない。
+  let inHead = false;
+  let noscriptDepth = 0;
   const assets = [];
   let base;
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
@@ -336,6 +340,8 @@ export function findLinks(html) {
     }
     if (templateDepth === 0 && end !== undefined) {
       if (/^h[1-6]$/.test(end)) inHeading = false;
+      if (end === "head") inHead = false;
+      if (end === "noscript" && noscriptDepth > 0) noscriptDepth -= 1;
       if (end === "h3" && itemHeading !== undefined) {
         item = /^\s*(\d+)\./.exec(decodeCharRefs(itemHeading))?.[1];
         itemHeading = undefined;
@@ -419,8 +425,15 @@ export function findLinks(html) {
       const property = attrs.get("property");
       ogTexts.push({ property, content: attrs.get("content") ?? "" });
     }
+    if (!inert) {
+      if (tag === "head") inHead = true;
+      if (tag === "body") inHead = false;
+      if (tag === "noscript") noscriptDepth += 1;
+    }
     if (
       !inert &&
+      inHead &&
+      noscriptDepth === 0 &&
       tag === "meta" &&
       attrs.get("name")?.toLowerCase() === "description"
     ) {
