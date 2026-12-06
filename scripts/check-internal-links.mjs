@@ -202,6 +202,40 @@ function trackSubtree(name) {
   };
 }
 
+// open のない <details> は、最初の直接の子の <summary> 以外を初期表示で隠す
+// (HTML Standard, details 要素)。隠れた部分のリンクは初期の Tab 順に入らない
+// (#399)。入れ子の深さは終了タグを省略した要素があるとずれうる。
+function trackDetails() {
+  const stack = [];
+  return {
+    // 現在位置が、閉じた details の隠れた部分にあるか。
+    hides: () => stack.some((d) => !d.open && d.summary !== "in"),
+    // template の終了タグは呼び出し側が消費するので、template は数えない。
+    // SVG / MathML の自己終了タグ (selfClosing) には終了タグがない。
+    open(tag, attrs, selfClosing) {
+      if (VOID_TAGS.has(tag) || tag === "template" || selfClosing) return;
+      for (const d of stack) {
+        if (tag === "summary" && d === stack.at(-1) && d.depth === 1) {
+          d.summary ??= "in";
+          if (d.summary === "in") d.summaryDepth = d.depth + 1;
+        }
+        d.depth += 1;
+      }
+      if (tag === "details") {
+        stack.push({ open: attrs.has("open"), depth: 1, summary: undefined });
+      }
+    },
+    close(end) {
+      if (end === undefined || VOID_TAGS.has(end) || stack.length === 0) return;
+      for (const d of stack) {
+        d.depth -= 1;
+        if (d.summary === "in" && d.depth < d.summaryDepth) d.summary = "done";
+      }
+      while (stack.length > 0 && stack.at(-1).depth === 0) stack.pop();
+    },
+  };
+}
+
 // viewport の meta タグの content が表示幅を端末幅にしているか (#387)。
 // 同じキーが重複すれば後の指定を使う。
 function isDeviceWidth(content) {
@@ -229,6 +263,7 @@ export function findLinks(html) {
   const hidden = trackSubtree("hidden");
   // inert の部分木はフォーカスも操作もできない (HTML Standard, inert) (#317)。
   const inertAttr = trackSubtree("inert");
+  const details = trackDetails();
   const ids = new Set();
   const mainIds = new Set();
   const ogImages = [];
@@ -295,6 +330,7 @@ export function findLinks(html) {
     else if (templateDepth === 0) {
       hidden.close(end);
       inertAttr.close(end);
+      details.close(end);
     }
     if (templateDepth === 0 && end !== undefined) {
       if (/^h[1-6]$/.test(end)) inHeading = false;
@@ -323,10 +359,13 @@ export function findLinks(html) {
     const attrs = parseAttrs(groups.attrs);
     const inHidden = hidden.inside();
     const inInert = inertAttr.inside();
+    let inClosedDetails = false;
     // template の中身は文書に現れないので、属性の追跡にも数えない。
     if (!inert) {
       hidden.open(tag, attrs);
       inertAttr.open(tag, attrs);
+      inClosedDetails = details.hides();
+      details.open(tag, attrs, /\/\s*$/.test(groups.attrs));
     }
     const shown = !inert && !inHidden && !attrs.has("hidden");
     if (time && !inert && tag === "time") time.depth += 1;
@@ -438,7 +477,7 @@ export function findLinks(html) {
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
-      if (!unusable) usableSkipTargets.push(href);
+      if (!unusable && !inClosedDetails) usableSkipTargets.push(href);
     }
   }
   return {
