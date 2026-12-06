@@ -75,20 +75,53 @@ function parseHeaderBlocks(headersText) {
       continue;
     }
     const m = /^\s*([^:\s]+)\s*:\s*(.*)$/.exec(line);
-    if (m && current && !current.has(m[1].toLowerCase()))
-      current.set(m[1].toLowerCase(), m[2].trim());
+    if (!m || !current) continue;
+    const name = m[1].toLowerCase();
+    current.set(name, [...(current.get(name) ?? []), m[2].trim()]);
   }
   return blocks;
+}
+
+// Cache-Control / HSTS の値をカンマ区切りのディレクティブに分解する。引用文字列内の
+// カンマは区切りにしない (extension="x, immutable" を immutable と誤認しない)。
+// Cache-Control は "," 区切り、Strict-Transport-Security は ";" 区切り (RFC 6797)。
+function parseDirectives(value, sep = ",") {
+  const directives = [];
+  let buf = "";
+  let quoted = false;
+  for (const ch of `${value ?? ""}${sep}`) {
+    if (ch === '"') quoted = !quoted;
+    if (ch === sep && !quoted) {
+      const [name, ...rest] = buf.split("=");
+      if (name.trim() !== "")
+        directives.push([name.trim().toLowerCase(), rest.join("=").trim()]);
+      buf = "";
+    } else buf += ch;
+  }
+  return directives;
+}
+
+// max-age は数字のみの値を要求する (63072000s のような不正値は無視されるため)。
+function maxAgeOf(value, sep = ",") {
+  const found = parseDirectives(value, sep).find(
+    ([name]) => name === "max-age"
+  );
+  return found && /^\d+$/.test(found[1]) ? Number(found[1]) : null;
 }
 
 // CSP 以外のセキュリティヘッダーとキャッシュ設定の欠落・緩和を検出する (#402)。
 export function checkHeaders(headersText) {
   const blocks = parseHeaderBlocks(headersText);
   const violations = [];
-  const get = (path, name) => blocks.get(path)?.get(name.toLowerCase());
-  const maxAge = (value) => {
-    const m = /(?:^|[\s,;])max-age\s*=\s*(\d+)/i.exec(value ?? "");
-    return m ? Number(m[1]) : null;
+  // Cloudflare Pages は同名ヘッダーの重複値をカンマで結合するため、重複は検査対象の
+  // ヘッダーを壊しうる。重複したら値を採用せず違反として報告する。
+  const get = (path, name) => {
+    const values = blocks.get(path)?.get(name.toLowerCase());
+    if (values && values.length > 1) {
+      violations.push(`${path} の ${name} が重複しています`);
+      return undefined;
+    }
+    return values?.[0];
   };
   const YEAR = 31536000;
 
@@ -99,7 +132,7 @@ export function checkHeaders(headersText) {
   for (const name of ["Referrer-Policy", "Permissions-Policy"]) {
     if (!get("/*", name)) violations.push(`/* の ${name} がありません`);
   }
-  const hsts = maxAge(get("/*", "Strict-Transport-Security"));
+  const hsts = maxAgeOf(get("/*", "Strict-Transport-Security"), ";");
   if (hsts === null || hsts < YEAR)
     violations.push(
       `/* の Strict-Transport-Security は max-age=${YEAR} 以上が必要です`
@@ -107,9 +140,9 @@ export function checkHeaders(headersText) {
   if (get("/*.html", "Cache-Control")?.toLowerCase() !== "no-cache")
     violations.push("/*.html の Cache-Control は no-cache が必要です");
   const astro = get("/_astro/*", "Cache-Control") ?? "";
-  const astroAge = maxAge(astro);
+  const astroAge = maxAgeOf(astro);
   if (
-    !/(?:^|[\s,])immutable(?:$|[\s,])/i.test(astro) ||
+    !parseDirectives(astro).some(([name]) => name === "immutable") ||
     astroAge === null ||
     astroAge < YEAR
   )

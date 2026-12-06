@@ -89,6 +89,29 @@ test("CSP 以外のヘッダー・キャッシュ設定の削除と緩和を拒�
   }
 });
 
+test("重複ヘッダー・不正な max-age・引用文字列内の immutable を拒否する (#402)", () => {
+  const base = headersText();
+  const cases = [
+    [
+      /( {2}Strict-Transport-Security: .*)/,
+      "$1\n  Strict-Transport-Security: max-age=0",
+    ],
+    [/max-age=63072000/, "max-age=63072000s"],
+    [/max-age=63072000/, "max-age=0, max-age=63072000"],
+    [
+      /public, max-age=31536000, immutable/,
+      'public, max-age=31536000, extension="x, immutable, y"',
+    ],
+  ];
+  for (const [from, to] of cases) {
+    assert.ok(base.match(from), `前提: ${from}`);
+    assert.ok(
+      checkHeaders(base.replace(from, to)).length >= 1,
+      `${from} -> ${to}`
+    );
+  }
+});
+
 test("限定パスのセキュリティヘッダーは /* の代わりにならない (#402)", () => {
   assert.equal(
     checkHeaders(
