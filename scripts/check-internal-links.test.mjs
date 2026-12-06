@@ -45,6 +45,7 @@ const lenient = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 function check(t, files, options = lenient) {
   const dist = mkdtempSync(join(tmpdir(), "links-"));
@@ -188,6 +189,7 @@ const skipRequired = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 test("全ページに main へのスキップリンクがあれば通る", (t) => {
   const page = `${skip("#main")}<main id="main"></main>`;
@@ -751,6 +753,7 @@ const ogRequired = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 
 for (const [name, page] of [
@@ -1061,6 +1064,7 @@ const stylesheetRequired = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 const pageNames = ["404.html", "index.html", "privacy/index.html"];
 
@@ -1376,6 +1380,7 @@ const sitemapRequired = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 
 const canonical = (url) => `<link rel="canonical" href="${url}">`;
@@ -1400,6 +1405,7 @@ const canonicalRequired = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 const top = `${ORIGIN}/`;
 const privacy = `${ORIGIN}/privacy/`;
@@ -1466,7 +1472,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   const files = {
     ...iconFiles,
     "a.css": CSS,
-    "404.html": `${page}<meta name="robots" content="noindex">${links("/", "/privacy")}`,
+    "404.html": `${page.replace(`<main id="main"></main>`, `<main id="main"><h1>見出し</h1><p>本文</p></main>`)}<meta name="robots" content="noindex">${links("/", "/privacy")}`,
     "index.html": `${page}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
     "privacy/index.html": `${page}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
     "robots.txt": robots,
@@ -1531,6 +1537,7 @@ const robotsRequired = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 const robotsMeta = (content) => `<meta name="robots" content="${content}">`;
 
@@ -1839,6 +1846,7 @@ const contactRequired = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 
 for (const href of [
@@ -1932,6 +1940,7 @@ const langRequired = {
   requireOgText: false,
   requireViewport: false,
   requireMetaDescription: false,
+  requireNotFoundBody: false,
 };
 
 test("日英の本文があれば入れ子の section でも通る (#311)", (t) => {
@@ -2256,6 +2265,74 @@ for (const [name, rest, ok] of [
     });
   }
 }
+
+// 404 の <main> の見出しと本文だけを検査する (#411)。
+const notFoundBodyRequired = { ...lenient, requireNotFoundBody: true };
+const missingNotFoundBody = {
+  source: "404.html",
+  expected: "<main> 内の空でない見出しと本文",
+};
+const shared = `<header>${links("/privacy")}</header>`;
+const mainOf = (inner) => `${shared}<main id="main">${inner}</main>`;
+
+for (const [name, page, ok] of [
+  ["見出しと本文があれば通る", mainOf("<h1>見出し</h1><p>本文</p>"), true],
+  ["main が空だと失敗する", mainOf(""), false],
+  ["見出しだけだと失敗する", mainOf("<h1>見出し</h1>"), false],
+  ["本文だけだと失敗する", mainOf("<p>本文</p>"), false],
+  [
+    "空白だけの見出しと本文だと失敗する",
+    mainOf("<h1> </h1><p>&nbsp;</p>"),
+    false,
+  ],
+  [
+    "hidden の中にしかないと失敗する",
+    mainOf("<div hidden><h1>見出し</h1><p>本文</p></div>"),
+    false,
+  ],
+  [
+    "template の中にしかないと失敗する",
+    mainOf("<template><h1>見出し</h1><p>本文</p></template>"),
+    false,
+  ],
+  [
+    "閉じた details の中の本文しかないと失敗する",
+    mainOf("<h1>見出し</h1><details><summary></summary><p>本文</p></details>"),
+    false,
+  ],
+  [
+    "noscript の中にしか本文がないと失敗する",
+    mainOf("<h1>見出し</h1><noscript><p>本文</p></noscript>"),
+    false,
+  ],
+  [
+    "main の外にしか本文がないと失敗する",
+    `<h1>見出し</h1><p>本文</p><main id="main"></main>`,
+    false,
+  ],
+  ["main がないと失敗する", `${shared}<h1>見出し</h1><p>本文</p>`, false],
+]) {
+  test(`404 の ${name} (#411)`, (t) => {
+    const files = {
+      "index.html": "",
+      "404.html": page,
+      "privacy/index.html": "",
+    };
+    assert.deepEqual(
+      check(t, files, notFoundBodyRequired).broken,
+      ok ? [] : [missingNotFoundBody]
+    );
+  });
+}
+
+test("index.html の main が空でも 404 の本文検査は対象にしない (#411)", (t) => {
+  const files = {
+    "index.html": mainOf(""),
+    "404.html": mainOf("<h1>見出し</h1><p>本文</p>"),
+    "privacy/index.html": "",
+  };
+  assert.deepEqual(check(t, files, notFoundBodyRequired).broken, []);
+});
 
 // 最終更新日だけを本番と同じ既定値で検査する (#318)。
 const dateRequired = { ...langRequired, requireLangSections: true };

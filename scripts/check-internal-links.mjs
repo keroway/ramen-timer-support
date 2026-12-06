@@ -52,6 +52,7 @@
 // あることも検証する (#375)。
 // 共有レイアウトを使うページに width=device-width を持つ viewport の meta タグが
 // あることも検証する (#387)。
+// 404 ページの <main> に、表示される見出しと本文があることも検証する (#411)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -299,6 +300,11 @@ export function findLinks(html) {
   let item;
   let itemHeading;
   let textStart = 0;
+  // 表示される <main> の入れ子の深さと、その中の見出しと見出し以外の表示テキスト
+  // があるか (#411)。
+  let mainDepth = 0;
+  let mainHeading = false;
+  let mainBody = false;
   // 日付の datetime と同じテキストを表示する <time> があるか (#318, #329)。
   let hasDate = false;
   // 開いている表示される <time> の { date: datetime の日付, text, depth }。
@@ -327,6 +333,18 @@ export function findLinks(html) {
       bodyLangs.add(section.lang);
       if (item !== undefined) bodyItems.add(`${section.lang}:${item}`);
     }
+    if (
+      mainDepth > 0 &&
+      templateDepth === 0 &&
+      // スクリプト有効時、noscript の中身はテキスト扱いで表示されない。
+      noscriptDepth === 0 &&
+      !hidden.inside() &&
+      !details.hides() &&
+      hasVisibleText(html.slice(textStart, index))
+    ) {
+      if (inHeading) mainHeading = true;
+      else mainBody = true;
+    }
     if (itemHeading !== undefined && templateDepth === 0 && !hidden.inside()) {
       itemHeading += html.slice(textStart, index);
     }
@@ -341,6 +359,7 @@ export function findLinks(html) {
     if (templateDepth === 0 && end !== undefined) {
       if (/^h[1-6]$/.test(end)) inHeading = false;
       if (end === "head") inHead = false;
+      if (end === "main" && mainDepth > 0) mainDepth -= 1;
       if (end === "noscript" && noscriptDepth > 0) noscriptDepth -= 1;
       if (end === "h3" && itemHeading !== undefined) {
         item = /^\s*(\d+)\./.exec(decodeCharRefs(itemHeading))?.[1];
@@ -386,6 +405,10 @@ export function findLinks(html) {
     // <br> は表示を分断する。
     if (time && shown && tag === "br") time.text += "\n";
     if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
+    if (!inert && tag === "main") {
+      if (mainDepth > 0) mainDepth += 1;
+      else if (shown) mainDepth = 1;
+    }
     // 表示される h1〜h3 だけが項目を区切る (h4 以下は項目内の小見出し)。
     // 項目の見出しは言語セクション内のものだけを読む。
     if (shown && /^h[1-3]$/.test(tag)) {
@@ -528,6 +551,8 @@ export function findLinks(html) {
     contactLangs,
     hasDate,
     rootLang,
+    mainHeading,
+    mainBody,
   };
 }
 
@@ -1094,6 +1119,7 @@ export function checkInternalLinks(
     requireOgText = true,
     requireViewport = true,
     requireMetaDescription = true,
+    requireNotFoundBody = true,
   } = {}
 ) {
   const broken = [];
@@ -1129,7 +1155,16 @@ export function checkInternalLinks(
       contactLangs,
       hasDate,
       rootLang,
+      mainHeading,
+      mainBody,
     } = findLinks(readFileSync(file, "utf8"));
+    if (
+      requireNotFoundBody &&
+      source === "404.html" &&
+      !(mainHeading && mainBody)
+    ) {
+      broken.push({ source, expected: "<main> 内の空でない見出しと本文" });
+    }
     // 対象は共有レイアウトの 3 ページ。言語タグは大文字小文字を区別しない
     // (RFC 5646 §2.1.1)。
     if (
