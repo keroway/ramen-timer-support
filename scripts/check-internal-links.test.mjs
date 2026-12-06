@@ -420,6 +420,67 @@ for (const [name, head, attrs, ok] of [
   });
 }
 
+const skipLink = '<a href="#main" class="skip-link">x</a>';
+for (const [name, body, ok] of [
+  [
+    "閉じた details の中の",
+    `<details><summary>s</summary>${skipLink}</details>`,
+    false,
+  ],
+  [
+    "open 付き details の中の",
+    `<details open><summary>s</summary>${skipLink}</details>`,
+    true,
+  ],
+  [
+    "閉じた details の summary の中の",
+    `<details><summary>${skipLink}</summary></details>`,
+    true,
+  ],
+  [
+    "summary の前にある閉じた details の中の",
+    `<details>${skipLink}<summary>s</summary></details>`,
+    false,
+  ],
+  [
+    "2 つ目の summary の中の",
+    `<details><summary>s</summary><summary>${skipLink}</summary></details>`,
+    false,
+  ],
+  [
+    "閉じた details の summary の孫の div の中の",
+    `<details><div><summary>${skipLink}</summary></div></details>`,
+    false,
+  ],
+  [
+    "閉じた details の外の",
+    `<details><summary>s</summary></details>${skipLink}`,
+    true,
+  ],
+  [
+    "open 付き details に入れ子の閉じた details の中の",
+    `<details open><summary>s</summary><details><summary>t</summary>${skipLink}</details></details>`,
+    false,
+  ],
+]) {
+  test(`${name}スキップリンクは${ok ? "通る" : "失敗する"} (#399)`, (t) => {
+    const page = `${body}<main id="main"></main>`;
+    const { broken } = check(
+      t,
+      { "index.html": page, "privacy/index.html": "" },
+      skipRequired
+    );
+    assert.equal(
+      broken.some(
+        (b) =>
+          b.source === "index.html" &&
+          b.expected === "<main> へのスキップリンク"
+      ),
+      !ok
+    );
+  });
+}
+
 for (const [name, head, ok] of [
   ["base がなければ", "", true],
   ["base が /404.html なら", '<base href="/404.html">', false],
