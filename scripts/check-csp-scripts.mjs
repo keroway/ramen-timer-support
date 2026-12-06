@@ -62,6 +62,63 @@ export function extractCsp(headersText) {
   return null;
 }
 
+// _headers をパスごとのヘッダー表 (名前は小文字、同名は最初の行) に分解する (#402)。
+function parseHeaderBlocks(headersText) {
+  const blocks = new Map();
+  let current = null;
+  for (const line of headersText.split(/\r?\n/)) {
+    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+    if (!/^\s/.test(line)) {
+      const path = line.trim();
+      current = blocks.get(path) ?? new Map();
+      blocks.set(path, current);
+      continue;
+    }
+    const m = /^\s*([^:\s]+)\s*:\s*(.*)$/.exec(line);
+    if (m && current && !current.has(m[1].toLowerCase()))
+      current.set(m[1].toLowerCase(), m[2].trim());
+  }
+  return blocks;
+}
+
+// CSP 以外のセキュリティヘッダーとキャッシュ設定の欠落・緩和を検出する (#402)。
+export function checkHeaders(headersText) {
+  const blocks = parseHeaderBlocks(headersText);
+  const violations = [];
+  const get = (path, name) => blocks.get(path)?.get(name.toLowerCase());
+  const maxAge = (value) => {
+    const m = /(?:^|[\s,;])max-age\s*=\s*(\d+)/i.exec(value ?? "");
+    return m ? Number(m[1]) : null;
+  };
+  const YEAR = 31536000;
+
+  if (get("/*", "X-Frame-Options")?.toUpperCase() !== "DENY")
+    violations.push("/* の X-Frame-Options は DENY が必要です");
+  if (get("/*", "X-Content-Type-Options")?.toLowerCase() !== "nosniff")
+    violations.push("/* の X-Content-Type-Options は nosniff が必要です");
+  for (const name of ["Referrer-Policy", "Permissions-Policy"]) {
+    if (!get("/*", name)) violations.push(`/* の ${name} がありません`);
+  }
+  const hsts = maxAge(get("/*", "Strict-Transport-Security"));
+  if (hsts === null || hsts < YEAR)
+    violations.push(
+      `/* の Strict-Transport-Security は max-age=${YEAR} 以上が必要です`
+    );
+  if (get("/*.html", "Cache-Control")?.toLowerCase() !== "no-cache")
+    violations.push("/*.html の Cache-Control は no-cache が必要です");
+  const astro = get("/_astro/*", "Cache-Control") ?? "";
+  const astroAge = maxAge(astro);
+  if (
+    !/(?:^|[\s,])immutable(?:$|[\s,])/i.test(astro) ||
+    astroAge === null ||
+    astroAge < YEAR
+  )
+    violations.push(
+      `/_astro/* の Cache-Control は immutable かつ max-age=${YEAR} 以上が必要です`
+    );
+  return violations;
+}
+
 // script-src / style-src が 'self' のみであることを検証する。以降の HTML 検査は
 // この前提 (同一オリジンのみ・インライン不可) をハードコードしているため、
 // _headers 側が緩められたら失敗させる。
@@ -449,9 +506,11 @@ function main() {
   // デプロイされるのは dist/ なので、ソースに加えて成果物の _headers も検証する (#392)。
   for (const name of ["public/_headers", "dist/_headers"]) {
     const path = join(ROOT, name);
-    const violations = existsSync(path)
-      ? checkCspPolicy(extractCsp(readFileSync(path, "utf8")))
-      : ["ファイルがありません"];
+    let violations = ["ファイルがありません"];
+    if (existsSync(path)) {
+      const text = readFileSync(path, "utf8");
+      violations = [...checkCspPolicy(extractCsp(text)), ...checkHeaders(text)];
+    }
     for (const v of violations) {
       console.error(`${name}: ${v}`);
       failures += 1;

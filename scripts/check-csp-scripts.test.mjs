@@ -8,6 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   checkCspPolicy,
+  checkHeaders,
   extractCsp,
   findViolations,
   readSiteOrigin,
@@ -53,6 +54,62 @@ test("dist/_headers の CSP の欠落は失敗する (#392)", (t) => {
   for (const { status, stderr } of runWithDistHeaders(t, dropCsp)) {
     assert.equal(status, 1);
     assert.match(stderr, /dist\/_headers: Content-Security-Policy/);
+  }
+});
+
+const headersText = () =>
+  readFileSync(new URL("../public/_headers", import.meta.url), "utf8");
+
+test("現行の public/_headers の CSP 以外のヘッダーは通る (#402)", () => {
+  assert.deepEqual(checkHeaders(headersText()), []);
+});
+
+test("CSP 以外のヘッダー・キャッシュ設定の削除と緩和を拒否する (#402)", () => {
+  const base = headersText();
+  const cases = [
+    [/^.*X-Frame-Options.*$/m, ""],
+    [/X-Frame-Options: DENY/, "X-Frame-Options: SAMEORIGIN"],
+    [/^.*X-Content-Type-Options.*$/m, ""],
+    [/^.*Referrer-Policy.*$/m, ""],
+    [/^.*Permissions-Policy.*$/m, ""],
+    [/^.*Strict-Transport-Security.*$/m, ""],
+    [/max-age=63072000/, "max-age=3600"],
+    [/Cache-Control: no-cache/, "Cache-Control: max-age=600"],
+    [/, immutable/, ""],
+    [/max-age=31536000/, "max-age=60"],
+    [/^\/_astro\/\*\n.*$/m, ""],
+  ];
+  for (const [from, to] of cases) {
+    assert.ok(base.match(from), `前提: ${from}`);
+    assert.equal(
+      checkHeaders(base.replace(from, to)).length,
+      1,
+      `${from} -> ${to}`
+    );
+  }
+});
+
+test("限定パスのセキュリティヘッダーは /* の代わりにならない (#402)", () => {
+  assert.equal(
+    checkHeaders(
+      "/private/*\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n"
+    ).length,
+    7
+  );
+});
+
+test("dist/_headers のセキュリティヘッダー欠落は失敗する (#402)", (t) => {
+  const dropHsts = (path) =>
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(
+        /^.*Strict-Transport-Security.*$/gm,
+        ""
+      )
+    );
+  for (const { status, stderr } of runWithDistHeaders(t, dropHsts)) {
+    assert.equal(status, 1);
+    assert.match(stderr, /dist\/_headers: .*Strict-Transport-Security/);
   }
 });
 
