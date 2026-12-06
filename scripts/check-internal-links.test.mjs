@@ -420,6 +420,24 @@ for (const [name, head, attrs, ok] of [
   });
 }
 
+for (const [name, head, ok] of [
+  ["base がなければ", "", true],
+  ["base が /404.html なら", '<base href="/404.html">', false],
+  ["base がトップなら", '<base href="/">', false],
+]) {
+  test(`404 のスキップリンクは${name}深い URL で${ok ? "通る" : "失敗する"} (#393)`, (t) => {
+    const page = `${head}${skip("#main")}<main id="main"></main>`;
+    const { broken } = check(t, { "404.html": page }, skipRequired);
+    assert.equal(
+      broken.some(
+        (b) =>
+          b.source === "404.html" && b.expected === "<main> へのスキップリンク"
+      ),
+      !ok
+    );
+  });
+}
+
 test("コメント・script・属性値の中のリンクは拾わない", () => {
   const html = `<!-- <a href="/c"> --><script>'<a href="/s">'</script><div title='<a href="/t">'></div><a data-href="/d" href=/ok>x</a>`;
   assert.deepEqual(findLinks(html).links, ["/ok"]);

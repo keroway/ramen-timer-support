@@ -29,7 +29,8 @@
 // トップに /privacy/ へ遷移できるリンクがあることも検証する (#312)。
 // 404 ページにも同じ導線があることを検証する (#347)。404 の導線は深い URL で
 // 表示されても遷移できるものに限る (#382)。404 の CSS とアイコンの参照も、
-// 深い URL で解決して検証する (#386)。
+// 深い URL で解決して検証する (#386)。404 のスキップリンクも、深い URL で表示した
+// 文書の中にとどまることを検証する (#393)。
 // 404 ページにはサポートトップ (/) へ戻る導線があることも検証する (#374)。
 // プライバシーポリシーに最終更新日を表示する <time> があること (#318) と、その表示テキストが
 // datetime と一致すること (#329) も検証する。
@@ -1045,15 +1046,14 @@ export function checkInternalLinks(
     }
     const resolveFrom = baseUrl(base, pageUrl);
     // 404 は任意の URL で表示されるので、導線と CSS・アイコンは深いパスを基準に
-    // 解決する (#374, #382, #386)。
-    const displayFrom =
-      source === "404.html"
-        ? baseUrl(base, new URL("/x".repeat(32), siteOrigin))
-        : resolveFrom;
+    // 解決する (#374, #382, #386)。スキップリンクも同じ (#393)。
+    const displayUrl =
+      source === "404.html" ? new URL("/x".repeat(32), siteOrigin) : pageUrl;
+    const displayFrom = baseUrl(base, displayUrl);
     if (
       requireSkipLink &&
       !usableSkipTargets.some(
-        (h) => isSamePage(pageUrl, resolveFrom, h) && hasTarget(mainIds, h)
+        (h) => isSamePage(displayUrl, displayFrom, h) && hasTarget(mainIds, h)
       )
     ) {
       broken.push({ source, expected: "<main> へのスキップリンク" });
