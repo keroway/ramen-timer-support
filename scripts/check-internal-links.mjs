@@ -240,12 +240,27 @@ function trackDetails() {
 
 // viewport の meta タグの content が表示幅を端末幅にしているか (#387)。
 // 同じキーが重複すれば後の指定を使う。
-function isDeviceWidth(content) {
+function parseViewport(content) {
   const pairs = content
     .toLowerCase()
     .split(/[,;]/)
     .map((pair) => pair.split("=").map((part) => part.trim()));
-  return new Map(pairs).get("width") === "device-width";
+  return new Map(pairs);
+}
+
+function isDeviceWidth(content) {
+  return parseViewport(content).get("width") === "device-width";
+}
+
+// 拡大を無効にする・倍率を制限する指定か (#412)。WCAG 2.2 SC 1.4.4 (200% まで
+// 拡大できること) のため、user-scalable=no/0 と、axe の meta-viewport 規則と
+// 同じく 5 未満の maximum-scale を制限とみなす。数値でない値も制限として扱う。
+function isZoomRestricted(content) {
+  const map = parseViewport(content);
+  if (["no", "0"].includes(map.get("user-scalable"))) return true;
+  if (!map.has("maximum-scale")) return false;
+  const max = Number.parseFloat(map.get("maximum-scale"));
+  return !(max >= 5);
 }
 
 // base は最初の href 付き <base> の値 (HTML Standard の文書の base URL)。
@@ -1195,6 +1210,17 @@ export function checkInternalLinks(
       broken.push({
         source,
         expected: "width=device-width の viewport の meta タグ",
+      });
+    }
+    // 拡大の制限は重複した指定のどれか 1 つにあれば失敗にする (#412)。
+    if (
+      requireViewport &&
+      NOINDEX_PAGES.has(source) &&
+      viewports.some(isZoomRestricted)
+    ) {
+      broken.push({
+        source,
+        expected: "拡大を制限しない viewport の meta タグ",
       });
     }
     if (requirePolicyDate && source === "privacy/index.html" && !hasDate) {
