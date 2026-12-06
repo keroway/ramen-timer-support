@@ -507,7 +507,18 @@ export function findLinks(html) {
       const disabled = attrs.has("disabled");
       const sizes = attrs.get("sizes");
       if (rel) {
-        assets.push({ rel, rels, href, sizes, inert, offScreen, disabled });
+        // スクリプト有効時、noscript 内の link は適用されない (#417)。
+        const inNoscript = noscriptDepth > 0;
+        assets.push({
+          rel,
+          rels,
+          href,
+          sizes,
+          inert,
+          offScreen,
+          disabled,
+          inNoscript,
+        });
       }
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
@@ -523,7 +534,9 @@ export function findLinks(html) {
     // 併せて見る (#322, #328)。負の tabindex のリンクは Tab の順次フォーカスで
     // 選べない (#350, #370)。閉じた details の隠れた部分のリンクも初期表示では
     // 操作できない (#404)。
+    // noscript の中はスクリプト有効時に表示されない (#417)。
     const unusable =
+      noscriptDepth > 0 ||
       inClosedDetails ||
       inHidden ||
       inInert ||
@@ -1374,8 +1387,9 @@ export function checkInternalLinks(
     }
     // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
     const hasOwnStylesheet = assets.some(
-      ({ rel, rels, href, inert, offScreen, disabled }) =>
+      ({ rel, rels, href, inert, offScreen, disabled, inNoscript }) =>
         !inert &&
+        !inNoscript &&
         !offScreen &&
         !disabled &&
         rel === "stylesheet" &&

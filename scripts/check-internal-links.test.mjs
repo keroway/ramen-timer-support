@@ -476,6 +476,12 @@ for (const [name, body, ok] of [
     `<details open><summary>s</summary><details><summary>t</summary>${skipLink}</details></details>`,
     false,
   ],
+  ["noscript の中にしかない (#417)", `<noscript>${skipLink}</noscript>`, false],
+  [
+    "noscript の外にもある (#417)",
+    `<noscript>${skipLink}</noscript>${skipLink}`,
+    true,
+  ],
 ]) {
   test(`${name}スキップリンクは${ok ? "通る" : "失敗する"} (#399)`, (t) => {
     const page = `${body}<main id="main"></main>`;
@@ -1133,6 +1139,23 @@ test("template 内の link だけでは失敗し、template の後の link は�
     {
       "404.html": inert,
       "index.html": `${inert}${link}`,
+      "a.css": CSS,
+    },
+    stylesheetRequired
+  );
+  assert.deepEqual(broken, [
+    { source: "404.html", expected: "同一オリジンのスタイルシート" },
+  ]);
+});
+
+test("noscript 内の stylesheet だけでは失敗し、外にもあれば通る (#417)", (t) => {
+  const link = '<link rel="stylesheet" href="/a.css">';
+  const wrapped = `<noscript>${link}</noscript>`;
+  const { broken } = check(
+    t,
+    {
+      "404.html": wrapped,
+      "index.html": `${wrapped}${link}`,
       "a.css": CSS,
     },
     stylesheetRequired
@@ -1915,6 +1938,7 @@ for (const [name, page] of [
     '<a inert href="mailto:app@keroway.com">x</a>',
   ],
   ["inert な親の中にしかリンクがない (#322)", `<div inert>${mail}</div>`],
+  ["noscript 内にしかリンクがない (#417)", `<noscript>${mail}</noscript>`],
 ]) {
   test(`${name}トップは失敗する (#306)`, (t) => {
     const files = { "index.html": page, "privacy/index.html": mail };
