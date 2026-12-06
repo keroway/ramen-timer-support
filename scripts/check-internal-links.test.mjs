@@ -491,6 +491,49 @@ for (const [name, body, ok] of [
   });
 }
 
+// 閉じた details の隠れた部分の問い合わせ・/privacy/ リンクは必須導線に数えない (#404)。
+const closedMail = '<a href="mailto:app@keroway.com">x</a>';
+const closedPrivacy = '<a href="/privacy/">x</a>';
+for (const [name, body, ok] of [
+  [
+    "閉じた details の本文だけにある",
+    `<details><summary>s</summary>${closedMail}${closedPrivacy}</details>`,
+    false,
+  ],
+  [
+    "open 付き details の本文にある",
+    `<details open><summary>s</summary>${closedMail}${closedPrivacy}</details>`,
+    true,
+  ],
+  [
+    "閉じた details の summary にある",
+    `<details><summary>${closedMail}${closedPrivacy}</summary></details>`,
+    true,
+  ],
+  [
+    "閉じた details の外にもある",
+    `<details><summary>s</summary>${closedMail}${closedPrivacy}</details>${closedMail}${closedPrivacy}`,
+    true,
+  ],
+]) {
+  test(`${name}問い合わせと /privacy/ のリンクは${ok ? "通る" : "失敗する"} (#404)`, (t) => {
+    const options = { ...contactRequired, requirePrivacyLink: true };
+    const files = {
+      "index.html": body,
+      "404.html": "",
+      "privacy/index.html": "",
+    };
+    const sources = check(t, files, options).broken.map(
+      (b) => `${b.source}: ${b.expected}`
+    );
+    assert.equal(
+      sources.includes("index.html: mailto:app@keroway.com の問い合わせリンク"),
+      !ok
+    );
+    assert.equal(sources.includes("index.html: /privacy/ へのリンク"), !ok);
+  });
+}
+
 for (const [name, head, ok] of [
   ["base がなければ", "", true],
   ["base が /404.html なら", '<base href="/404.html">', false],

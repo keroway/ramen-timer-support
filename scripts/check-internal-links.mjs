@@ -460,8 +460,10 @@ export function findLinks(html) {
     links.push(href);
     // inert のリンクは操作できない。area は void なので自身の hidden / inert も
     // 併せて見る (#322, #328)。負の tabindex のリンクは Tab の順次フォーカスで
-    // 選べない (#350, #370)。
+    // 選べない (#350, #370)。閉じた details の隠れた部分のリンクも初期表示では
+    // 操作できない (#404)。
     const unusable =
+      inClosedDetails ||
       inHidden ||
       inInert ||
       attrs.has("hidden") ||
@@ -477,7 +479,7 @@ export function findLinks(html) {
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
-      if (!unusable && !inClosedDetails) usableSkipTargets.push(href);
+      if (!unusable) usableSkipTargets.push(href);
     }
   }
   return {
