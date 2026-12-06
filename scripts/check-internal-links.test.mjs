@@ -669,6 +669,22 @@ test("実在する og:image と外部オリジンの og:image は通る", (t) =>
   assert.deepEqual(result, { count: 2, broken: [] });
 });
 
+for (const ogImage of [
+  "file:///og-image.png",
+  "data:image/png;base64,AAAA",
+  "ftp://other.example/og-image.png",
+]) {
+  test(`HTTP でも HTTPS でもない og:image は失敗する (#413): ${ogImage}`, (t) => {
+    const { broken } = check(t, {
+      "index.html": og(ogImage),
+      "og-image.png": PNG,
+    });
+    assert.deepEqual(broken, [
+      { source: "index.html", ogImage, expected: "HTTP または HTTPS の URL" },
+    ]);
+  });
+}
+
 for (const [name, target] of [
   ["実在する HTML", "privacy/index.html"],
   ["中身が HTML の .png", "fake.png"],

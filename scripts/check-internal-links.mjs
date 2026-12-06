@@ -53,6 +53,7 @@
 // 共有レイアウトを使うページに width=device-width を持つ viewport の meta タグが
 // あることも検証する (#387)。
 // 404 ページの <main> に、表示される見出しと本文があることも検証する (#411)。
+// og:image の URL が HTTP か HTTPS であることも検証する (#413)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -607,6 +608,17 @@ function missingFile(distDir, siteOrigin, pageUrl, content) {
   const path = join(distDir, pathname);
   if (isInside(distDir, path) && isFile(path)) return null;
   return relative(distDir, path).split(sep).join("/");
+}
+
+// og:image は HTTP か HTTPS で取得できる URL でなければ共有先に届かない (#413)。
+// file: などはオリジンが不透明になり、同一オリジンの検査を素通りするので先に
+// スキームを確認する。解釈できない URL は missingFile が報告する。
+function nonHttpImageUrl(pageUrl, content) {
+  if (!URL.canParse(content, pageUrl)) return null;
+  const { protocol } = new URL(content, pageUrl);
+  return protocol === "http:" || protocol === "https:"
+    ? null
+    : "HTTP または HTTPS の URL";
 }
 
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
@@ -1299,6 +1311,7 @@ export function checkInternalLinks(
     }
     for (const ogImage of ogImages) {
       const expected =
+        nonHttpImageUrl(pageUrl, ogImage) ??
         missingFile(distDir, siteOrigin, pageUrl, ogImage) ??
         nonImageFile(distDir, siteOrigin, pageUrl, ogImage);
       if (expected !== null) {
