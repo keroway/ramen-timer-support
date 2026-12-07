@@ -24,7 +24,7 @@
 デプロイ後の公開 URL:
 
 - サポート: `https://ramentimer.keroway.com`
-- プライバシーポリシー: `https://ramentimer.keroway.com/privacy`
+- プライバシーポリシー: `https://ramentimer.keroway.com/privacy/`
 
 ## ローカル確認
 
@@ -35,6 +35,7 @@ pnpm run check
 pnpm run check:contrast
 pnpm run check:contrast:test
 pnpm run check:csp:test
+pnpm run check:links:test
 pnpm run build
 pnpm run a11y
 pnpm run preview
