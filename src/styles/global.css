@@ -68,6 +68,9 @@
     --color-cta-bg: #a8461a;
     --color-cta-bg-hover: #b8511f;
     --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.3);
+    --color-noodle: #fff8c7;
+    --color-noodle-shadow: #ffeaa2;
+    --color-steam: #ffffff;
   }
 }
 
@@ -390,6 +393,10 @@ code {
 .ramen-hero-illustration {
   width: min(160px, 45vw);
   height: auto;
+}
+
+.ramen-hero-steam {
+  stroke: var(--color-steam);
 }
 
 .ramen-hero-steam path {
