@@ -50,8 +50,11 @@
   --max-width: 720px;
 
   /* noodle illustration (404) */
-  --color-noodle: #fff8c7;
-  --color-noodle-shadow: #ffeaa2;
+  --color-noodle: #d99a1e;
+  --color-noodle-shadow: #b8790f;
+
+  /* ramen hero steam */
+  --color-steam: #8f6b52;
 }
 
 @media (prefers-color-scheme: dark) {
