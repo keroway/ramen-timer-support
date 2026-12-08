@@ -820,6 +820,18 @@ const CASES = [
     css: `${CSS_SOURCE}\n.example::before {\n  content: "\\" }";\n}\n:root {\n  --color-cta-bg: #ffffff;\n}\n`,
     expectedExitCode: 1,
   },
+  // var() の参照先が条件なしの :root に無いと、条件が成立しない環境で無効になる (#433)。
+  {
+    name: "var_defined_only_in_dark_root",
+    css: `${CSS_SOURCE}\n${DARK_MEDIA}\n  :root {\n    --dark-only: #ffffff;\n  }\n}\n.unrelated {\n  stroke: var(--dark-only);\n}\n`,
+    expectedExitCode: 1,
+    expectedStderr: "--dark-only",
+  },
+  {
+    name: "undefined_var_with_fallback_is_safe",
+    css: `${CSS_SOURCE}\n.unrelated {\n  stroke: var(--not-defined, #333333);\n}\n`,
+    expectedExitCode: 0,
+  },
 ];
 
 function runCheckContrast(cssContent) {

@@ -4,6 +4,7 @@
 // 対象: :root (ライトモード) と @media (prefers-color-scheme: dark) の
 // --color-cta-bg / --color-cta-bg-hover。global.css の変更のみで
 // 気づかれずに閾値を割り込む再発 (#90) を防ぐ。
+// あわせて、var() の参照先が条件なしの :root に定義されていることも検査する (#433)。
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -697,6 +698,27 @@ const transparentTargets = findTransparentTargets(css);
 if (transparentTargets.length > 0) {
   throw new Error(
     `CTA / skip-link に当たりうるセレクタが opacity を指定しています (透過込みの配色を検査できないため拒否します): ${transparentTargets.join(", ")}`
+  );
+}
+
+// フォールバックなしの var() は、参照先が条件なしの :root に無いと、どの条件も成立しない
+// 環境でプロパティが無効化される (ダーク側だけに定義した湯気の色が消えた #433)。
+function findUndefinedVarRefs(source) {
+  const defined = new Set();
+  for (const { prelude, body } of parseBlocks(source)) {
+    if (!prelude.split(",").some((s) => s.trim() === ":root")) continue;
+    for (const name of parseDeclarations(body).keys()) defined.add(name);
+  }
+  const refs = source.matchAll(/var\(\s*(--[\w-]+)\s*\)/gi);
+  return [...new Set([...refs].map((m) => m[1]))].filter(
+    (name) => !defined.has(name)
+  );
+}
+
+const undefinedRefs = findUndefinedVarRefs(cssWithoutStrings);
+if (undefinedRefs.length > 0) {
+  throw new Error(
+    `条件なしの :root に定義の無いカスタムプロパティを参照しています: ${undefinedRefs.join(", ")}`
   );
 }
 
