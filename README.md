@@ -66,7 +66,8 @@ docs/cloudflare-workers-setup.md # デプロイ・切り戻しの手順
 
 ## CI / デプロイ
 
-- Pull request: [`ci.yml`](.github/workflows/ci.yml)（Biome + Prettier のフォーマットチェック、`astro check`、コントラスト検査（`check:contrast`）と検査スクリプトの回帰テスト（`check:contrast:test` / `check:csp:test` / `check:links:test`）、build、`pnpm run a11y`（`html-validate` によるアクセシビリティ回帰チェック））、[`gitleaks.yml`](.github/workflows/gitleaks.yml)（secret scan、org 共通の reusable workflow）、[`osv-scan.yml`](.github/workflows/osv-scan.yml)（依存脆弱性スキャン、パスフィルタなしで全 PR で無条件に実行）。[`workflow-lint.yml`](.github/workflows/workflow-lint.yml) は `.github/workflows/**` / `**/*.sh` を変更する PR でのみ実行
+- Pull request: [`ci.yml`](.github/workflows/ci.yml)（Biome + Prettier のフォーマットチェック、`astro check`、コントラスト検査（`check:contrast`）と検査スクリプトの回帰テスト（`check:contrast:test` / `check:csp:test` / `check:links:test`）、build、`pnpm run a11y`（`html-validate` によるアクセシビリティ回帰チェック））、[`gitleaks.yml`](.github/workflows/gitleaks.yml)（secret scan、org 共通の reusable workflow）、[`osv-scan.yml`](.github/workflows/osv-scan.yml)（依存脆弱性スキャン、パスフィルタなしで全 PR で無条件に実行）。[`workflow-lint.yml`](.github/workflows/workflow-lint.yml) は `.github/workflows/**` / `**/*.sh` を変更する PR、`main` への push、週次の schedule、手動実行（`workflow_dispatch`）で実行
+- Pull request のプレビュー: `ci.yml` の `preview` ジョブ（Preview Deploy）が、フォーマットチェックと build 系ジョブの成功後に `wrangler versions upload` を実行し、プレビュー URL を PR にコメントする。fork、Renovate、Dependabot の PR では実行しない
 - `main` への push: [`deploy.yml`](.github/workflows/deploy.yml) が build 後、Cloudflare Workers（`ramen-timer-support`）へデプロイ
 - 依存関係の更新提案: [`renovate.json5`](.github/renovate.json5)（npm / GitHub Actions、週次。minor / patch はグループ化、major は個別 PR）。PR も [Dependency Dashboard](https://docs.renovatebot.com/key-concepts/dashboard/) も通常どおり出る（適用は意図的に行う）
 - 脆弱性由来の更新: Dependabot security updates（リポジトリ設定側の機能で `.github/dependabot.yml` は不要）
