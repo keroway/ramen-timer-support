@@ -1,0 +1,11 @@
+// Cloudflare Workers Static Assets の設定。手順は docs/cloudflare-workers-setup.md。
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ramen-timer-support",
+  "compatibility_date": "2026-11-01",
+  // 本番はカスタムドメインだけで公開する。PR プレビューは preview_urls を使う。
+  "workers_dev": false,
+  "preview_urls": true,
+  "routes": [{ "pattern": "ramentimer.keroway.com", "custom_domain": true }],
+  "assets": { "directory": "./dist", "not_found_handling": "404-page" }
+}

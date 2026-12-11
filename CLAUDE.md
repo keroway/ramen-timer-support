@@ -33,10 +33,10 @@ src/
 ├── pages/                     # index.astro / privacy.astro / 404.astro の3枚のみ
 └── styles/global.css          # 唯一のスタイルシート（BaseLayout が import）
 public/
-├── _headers                   # Cloudflare Pages のセキュリティヘッダー（dist/_headers にコピーされる）
+├── _headers                   # セキュリティヘッダー（dist/_headers にコピーされる）
 ├── favicon.svg                # サイトアイコン
 └── robots.txt                 # sitemap-index.xml を参照
-docs/cloudflare-pages-setup.md # デプロイ・カスタムドメインの初期セットアップ手順
+docs/cloudflare-workers-setup.md # デプロイ・切り戻しの手順
 ```
 
 ## 設計上の決定事項
@@ -50,14 +50,13 @@ docs/cloudflare-pages-setup.md # デプロイ・カスタムドメインの初�
 - `src/pages/privacy.astro` は日英併記の1ページ構成（`<section lang="ja">` / `<section lang="en">` で分離し、見出しが1〜7で対応）。改訂時は**両言語 + 冒頭の `lastUpdated` 定数**を必ず更新する
 - `astro.config.mjs` の `site` は canonical URL・OGP `og:url`・sitemap 生成の共通ソース。ドメイン変更時はここを変更する
 - 依存パッケージは全て完全固定バージョン（`^` なし）。[Renovate](.github/renovate.json5) が更新提案を出すが、適用は意図的に行う（Dependabot からは移行済みで `.github/dependabot.yml` は無い）。`typescript` の major は `@astrojs/check` の peerDependencies 制約により `enabled: false` で止めてある（#30）
-- `.github/workflows/deploy.yml` の `--commit-message=${{ github.sha }}` は変更しない（Cloudflare Pages のデプロイ API が非 ASCII コミットメッセージを拒否するための回避）
 
 ## CI / デプロイ
 
 - PR: `ci.yml`（Biome + Prettier のフォーマットチェック + `astro check` + build + `pnpm run a11y`（`html-validate` によるアクセシビリティ回帰チェック））と `gitleaks.yml`（secret scan、org 共通の reusable workflow）、`osv-scan.yml`（依存脆弱性スキャン、パスフィルタなしで全 PR で無条件に実行）。`workflow-lint.yml` は `.github/workflows/**` / `**/*.sh` 変更時のみ実行
-- `main` push: `deploy.yml` が build 後 `dist/` を Cloudflare Pages（`ramen-timer-support` プロジェクト）へ direct upload
+- `main` push: `deploy.yml` が build 後 `wrangler deploy` で `dist/` を Cloudflare Workers（`ramen-timer-support`、設定は `wrangler.jsonc`）へデプロイ
 - 必要な GitHub Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
-- 初回セットアップ・カスタムドメイン設定は [`docs/cloudflare-pages-setup.md`](docs/cloudflare-pages-setup.md) を参照
+- 初回セットアップ・カスタムドメイン設定は [`docs/cloudflare-workers-setup.md`](docs/cloudflare-workers-setup.md) を参照
 
 ## コミット規約
 

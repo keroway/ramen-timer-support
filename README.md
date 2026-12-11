@@ -14,7 +14,7 @@
 | フレームワーク | [Astro](https://astro.build/)（`output: "static"` で完全静的サイトを生成） |
 | 言語 | TypeScript（`astro/tsconfigs/strict`） |
 | Lint / Format | [Biome](https://biomejs.dev/)（`*.ts` / `*.js` / `*.mjs` / `*.json`）+ [Prettier](https://prettier.io/) + `prettier-plugin-astro`（`*.astro` / `*.css`） |
-| ホスティング | Cloudflare Pages（Direct Upload） |
+| ホスティング | Cloudflare Workers Static Assets |
 | Node バージョン | [`.nvmrc`](.nvmrc) を参照（CI・ローカルとも同じソースを使用） |
 
 依存パッケージは全て完全固定バージョン（`^` なし）で管理し、[Renovate](.github/renovate.json5) が更新を検知します。
@@ -56,10 +56,10 @@ src/
 ├── pages/                     # index.astro / privacy.astro / 404.astro の3枚のみ
 └── styles/global.css          # 唯一のスタイルシート（BaseLayout が import）
 public/
-├── _headers                   # Cloudflare Pages のセキュリティヘッダー
+├── _headers                   # セキュリティヘッダー
 ├── favicon.svg                # サイトアイコン
 └── robots.txt                 # sitemap-index.xml を参照
-docs/cloudflare-pages-setup.md # デプロイ・カスタムドメインの初期セットアップ手順
+docs/cloudflare-workers-setup.md # デプロイ・切り戻しの手順
 ```
 
 ページを追加する場合は `src/pages/*.astro` に `BaseLayout` を被せた 1 ファイルで完結させます（コンポーネント分割はしていません）。CSS は `src/styles/global.css` に集約し、コンポーネント単位・scoped スタイルやインライン `style` 属性は使いません（`public/_headers` の CSP が `style-src 'self'` のみで `'unsafe-inline'` を許可していないため）。
@@ -67,12 +67,12 @@ docs/cloudflare-pages-setup.md # デプロイ・カスタムドメインの初�
 ## CI / デプロイ
 
 - Pull request: [`ci.yml`](.github/workflows/ci.yml)（Biome + Prettier のフォーマットチェック、`astro check`、コントラスト検査（`check:contrast`）と検査スクリプトの回帰テスト（`check:contrast:test` / `check:csp:test` / `check:links:test`）、build、`pnpm run a11y`（`html-validate` によるアクセシビリティ回帰チェック））、[`gitleaks.yml`](.github/workflows/gitleaks.yml)（secret scan、org 共通の reusable workflow）、[`osv-scan.yml`](.github/workflows/osv-scan.yml)（依存脆弱性スキャン、パスフィルタなしで全 PR で無条件に実行）。[`workflow-lint.yml`](.github/workflows/workflow-lint.yml) は `.github/workflows/**` / `**/*.sh` を変更する PR でのみ実行
-- `main` への push: [`deploy.yml`](.github/workflows/deploy.yml) が build 後、Cloudflare Pages（`ramen-timer-support` プロジェクト）へ direct upload
+- `main` への push: [`deploy.yml`](.github/workflows/deploy.yml) が build 後、Cloudflare Workers（`ramen-timer-support`）へデプロイ
 - 依存関係の更新提案: [`renovate.json5`](.github/renovate.json5)（npm / GitHub Actions、週次。minor / patch はグループ化、major は個別 PR）。PR も [Dependency Dashboard](https://docs.renovatebot.com/key-concepts/dashboard/) も通常どおり出る（適用は意図的に行う）
 - 脆弱性由来の更新: Dependabot security updates（リポジトリ設定側の機能で `.github/dependabot.yml` は不要）
 - デプロイ先: <https://ramentimer.keroway.com>
 
-初回セットアップ・カスタムドメイン設定は [docs/cloudflare-pages-setup.md](docs/cloudflare-pages-setup.md) を参照してください。
+セットアップと切り戻しの手順は [docs/cloudflare-workers-setup.md](docs/cloudflare-workers-setup.md) を参照してください。
 
 ## プライバシーポリシーを改訂する場合
 
