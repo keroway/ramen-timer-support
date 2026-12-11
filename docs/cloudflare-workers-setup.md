@@ -5,7 +5,7 @@
 | トリガー | workflow | 公開先 |
 |---|---|---|
 | `main` への push | `deploy.yml`（`wrangler deploy`） | <https://ramentimer.keroway.com> |
-| `main` 向け PR | `ci.yml` の `preview`（`wrangler versions upload`） | `https://pr-<番号>-ramen-timer-support.kurokawa-y.workers.dev` |
+| `main` 向け PR（fork、Renovate、Dependabot の PR は除く） | `ci.yml` の `preview`（`wrangler versions upload`） | `https://pr-<番号>-ramen-timer-support.kurokawa-y.workers.dev` |
 
 プライバシーポリシー `https://ramentimer.keroway.com/privacy/` はストアに登録している URL なので、常に 200 を返すこと。
 
@@ -16,21 +16,13 @@
 | `CLOUDFLARE_API_TOKEN` | Worker `ramen-timer-support` の Editor 権限を持つ API トークン |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
 
-## Pages からの切替手順
-
-切替の間は、数分ほどサイトにつながらなくなる。ストア審査の期間は避ける。
-
-1. Pages プロジェクト `ramen-timer-support` → Custom domains で `ramentimer.keroway.com` を外す
-2. DNS に `ramentimer` の CNAME が残っていれば削除する
-3. このブランチで手元から `pnpm run build && pnpm exec wrangler deploy` を実行する
-4. `/` と `/privacy/` が 200 を返すことを確認する
-5. PR をマージし、`deploy.yml` が成功することを確認する
-
 ## 切り戻し
+
+Pages から Workers への切替は完了済み（[#438](https://github.com/keroway/ramen-timer-support/issues/438)）。Pages に戻す場合は次の手順を使う。
 
 1. Worker の Settings → Domains & Routes で `ramentimer.keroway.com` を外す
 2. Pages の Custom domains に付け直す
-3. 切替の PR をマージ済みなら revert する
+3. 切替の PR（[#439](https://github.com/keroway/ramen-timer-support/pull/439)）を revert する
 
 Pages プロジェクトは、Workers での運用が安定するまで削除しない。
 
