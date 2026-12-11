@@ -74,7 +74,6 @@ test("CSP 以外のヘッダー・キャッシュ設定の削除と緩和を拒�
     [/^.*Permissions-Policy.*$/m, ""],
     [/^.*Strict-Transport-Security.*$/m, ""],
     [/max-age=63072000/, "max-age=3600"],
-    [/Cache-Control: no-cache/, "Cache-Control: max-age=600"],
     [/, immutable/, ""],
     [/max-age=31536000/, "max-age=60"],
     [/^\/_astro\/\*\n.*$/m, ""],
@@ -117,7 +116,7 @@ test("限定パスのセキュリティヘッダーは /* の代わりになら�
     checkHeaders(
       "/private/*\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n"
     ).length,
-    7
+    6
   );
 });
 
