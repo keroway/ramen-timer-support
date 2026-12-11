@@ -34,7 +34,7 @@ pnpm run dev
 | `pnpm run check` | `astro check`（TypeScript・`.astro` の型/整合性チェック） |
 | `pnpm run check:contrast` | `global.css` の CTA ボタン配色が WCAG AA (4.5:1) を満たすか静的に検証 |
 | `pnpm run check:contrast:test` | `check-contrast.mjs` 自体の回帰テスト（CSS 解析・文字色前提の見逃し防止） |
-| `pnpm run check:csp:test` | `check-csp-scripts.mjs`（CSP `script-src 'self'` に反する script の検知）の回帰テスト |
+| `pnpm run check:csp:test` | `check-csp-scripts.mjs`（CSP `script-src 'self'` に反する script の検知）の回帰テストと、`wrangler.jsonc` の配信設定（カスタム 404・公開先）の検査 |
 | `pnpm run check:links:test` | `check-internal-links.mjs`（内部リンク切れの検知）の回帰テスト |
 | `pnpm run lint` | `biome ci`（`*.ts` / `*.js` / `*.mjs` / `*.json` の Lint + フォーマット崩れ検出） |
 | `pnpm run format` | Biome + Prettier で全対象ファイルを整形 |

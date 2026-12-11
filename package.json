@@ -19,7 +19,7 @@
     "a11y": "html-validate \"dist/**/*.html\" && node scripts/check-csp-scripts.mjs && node scripts/check-internal-links.mjs",
     "check:contrast": "node scripts/check-contrast.mjs",
     "check:contrast:test": "node --test scripts/check-contrast.test.mjs",
-    "check:csp:test": "node --test scripts/check-csp-scripts.test.mjs",
+    "check:csp:test": "node --test scripts/check-csp-scripts.test.mjs scripts/check-wrangler-config.test.mjs",
     "check:links:test": "node --test scripts/check-internal-links.test.mjs",
     "generate:og-image": "npx --yes sharp-cli@5.2.0 -i assets/og-image.svg -o public -f png resize 1200 630"
   },
