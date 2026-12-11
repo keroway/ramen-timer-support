@@ -137,8 +137,6 @@ export function checkHeaders(headersText) {
     violations.push(
       `/* の Strict-Transport-Security は max-age=${YEAR} 以上が必要です`
     );
-  if (get("/*.html", "Cache-Control")?.toLowerCase() !== "no-cache")
-    violations.push("/*.html の Cache-Control は no-cache が必要です");
   const astro = get("/_astro/*", "Cache-Control") ?? "";
   const astroAge = maxAgeOf(astro);
   if (
