@@ -330,7 +330,9 @@ export function findLinks(html) {
     // 直前のトークンとの間のテキスト。コメントや script 等はトークンなので含まない。
     // 子要素の中も終了タグまで集め、隠れた部分は除く (#336)。
     if (time && templateDepth === 0) {
-      if (!hidden.inside()) time.text += html.slice(textStart, index);
+      if (noscriptDepth === 0 && !hidden.inside()) {
+        time.text += html.slice(textStart, index);
+      }
       if (groups.end?.toLowerCase() === "time") {
         time.depth -= 1;
         if (time.depth === 0) {
@@ -343,6 +345,7 @@ export function findLinks(html) {
       section &&
       !inHeading &&
       templateDepth === 0 &&
+      noscriptDepth === 0 &&
       !hidden.inside() &&
       hasVisibleText(html.slice(textStart, index))
     ) {
@@ -361,7 +364,12 @@ export function findLinks(html) {
       if (inHeading) mainHeading = true;
       else mainBody = true;
     }
-    if (itemHeading !== undefined && templateDepth === 0 && !hidden.inside()) {
+    if (
+      itemHeading !== undefined &&
+      templateDepth === 0 &&
+      noscriptDepth === 0 &&
+      !hidden.inside()
+    ) {
       itemHeading += html.slice(textStart, index);
     }
     textStart = index + match[0].length;
@@ -410,7 +418,9 @@ export function findLinks(html) {
       inClosedDetails = details.hides();
       details.open(tag, attrs, /\/\s*$/.test(groups.attrs));
     }
-    const shown = !inert && !inHidden && !attrs.has("hidden");
+    // スクリプト有効時、noscript の中身は表示されない (#444)。
+    const shown =
+      noscriptDepth === 0 && !inert && !inHidden && !attrs.has("hidden");
     if (time && !inert && tag === "time") time.depth += 1;
     else if (shown && tag === "time") {
       const date = attrs.get("datetime") ?? "";
