@@ -2105,6 +2105,14 @@ for (const [name, item] of [
   ["本文を hidden にした", "<h3>1. 項目</h3><p hidden>本文</p>"],
   ["見出しを hidden にした", "<h3 hidden>1. 項目</h3><p>本文</p>"],
   ["template に入れた", `<template>${policyItem(1)}</template>`],
+  [
+    "本文を noscript に入れた (#444)",
+    "<h3>1. 項目</h3><noscript><p>本文</p></noscript>",
+  ],
+  [
+    "見出しを noscript に入れた (#444)",
+    "<noscript><h3>1. 項目</h3></noscript><p>本文</p>",
+  ],
 ]) {
   for (const [lang, other] of [
     ["ja", "en"],
@@ -2119,6 +2127,17 @@ for (const [name, item] of [
     });
   }
 }
+
+test("英語版の項目 2 の本文だけを noscript に入れると失敗する (#444)", (t) => {
+  const items = policyItems({
+    2: "<h3>2. 項目</h3><noscript><p>本文</p></noscript>",
+  });
+  const page = `${langSection("ja", policyItems())}${langSection("en", items)}`;
+  const files = { "privacy/index.html": page };
+  assert.deepEqual(check(t, files, itemsRequired).broken, [
+    missingItem("en", 2),
+  ]);
+});
 
 // プライバシーポリシーへの導線だけを本番と同じ既定値で検査する (#312)。
 const privacyRequired = { ...contactRequired, requirePrivacyLink: true };
@@ -2436,6 +2455,11 @@ for (const [name, date] of [
   ],
   ["hidden にした", `<div hidden>${policyDate}</div>`],
   ["template に入れた", `<template>${policyDate}</template>`],
+  ["noscript に入れた (#444)", `<noscript>${policyDate}</noscript>`],
+  [
+    "noscript の中だけに書いた (#444)",
+    '<time datetime="2026-06-07"><noscript>2026-06-07</noscript></time>',
+  ],
   [
     "hidden の span で隠した (#336)",
     '<time datetime="2026-06-07"><span hidden>2026-06-07</span></time>',
@@ -2479,6 +2503,7 @@ for (const [name, inner] of [
   ["span で囲んだ", "<span>2026-06-07</span>"],
   ["複数の要素に分けた", "<span>2026</span>-<b>06</b>-07"],
   ["隠れた補足を持つ", "2026-06-07<span hidden>旧版</span>"],
+  ["noscript の補足を持つ (#444)", "2026-06-07<noscript><br>旧版</noscript>"],
   ["入れ子の time で囲んだ", "<time>2026</time>-06-07"],
 ]) {
   test(`表示が datetime と一致する${name}最終更新日は通る (#336)`, (t) => {
