@@ -16,6 +16,8 @@ const parseJsonc = (text) =>
   );
 
 const checkWranglerConfig = (config) => {
+  // ci.yml の PR コメントはプレビュー URL にこの Worker 名を直接埋め込む (#446)。
+  assert.equal(config.name, "ramen-timer-support", "name");
   assert.equal(config.assets?.directory, "./dist", "assets.directory");
   assert.equal(
     config.assets?.not_found_handling,
@@ -66,6 +68,17 @@ for (const [key, mutate] of Object.entries(mutations)) {
       () => checkWranglerConfig(config),
       (error) => error.message.includes(key)
     );
+  });
+}
+
+// "name" は他の失敗文にも含まれうるので、失敗文の先頭で照合する。
+for (const [label, name] of [
+  ["変更", "ramen-timer-support-typo"],
+  ["欠落", undefined],
+]) {
+  test(`name の${label}は失敗する (#446)`, () => {
+    const config = { ...parseJsonc(source), name };
+    assert.throws(() => checkWranglerConfig(config), { message: /^name\b/ });
   });
 }
 
