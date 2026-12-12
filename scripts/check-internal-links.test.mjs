@@ -1649,6 +1649,16 @@ for (const [name, locs, page] of [
     [`${ORIGIN}/`, "https://other.example/privacy/"],
     "/privacy/",
   ],
+  [
+    "クエリ付きしかないプライバシーポリシー (#445)",
+    [`${ORIGIN}/`, `${ORIGIN}/privacy/?preview=1`],
+    "/privacy/",
+  ],
+  [
+    "フラグメント付きしかないプライバシーポリシー (#445)",
+    [`${ORIGIN}/`, `${ORIGIN}/privacy/#typo`],
+    "/privacy/",
+  ],
 ]) {
   test(`${name}の掲載がないサイトマップは報告する`, (t) => {
     const files = withSitemap(urlsetOf(...locs));

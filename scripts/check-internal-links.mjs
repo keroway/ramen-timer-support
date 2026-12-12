@@ -948,15 +948,12 @@ function isNonHtmlTarget(distDir, siteOrigin, loc) {
   return !path.endsWith(".html");
 }
 
-// urlset の <loc> (ページ URL) を照合し、同一オリジンの掲載先を listed に集める
+// urlset の <loc> (ページ URL) を照合し、掲載された URL を listed に集める
 // (#283, #286)。
 function brokenPages(distDir, siteOrigin, source, root, listed) {
   const broken = wrongLocCounts(source, root, "url");
   for (const loc of locs(root, "url")) {
-    if (URL.canParse(loc)) {
-      const url = new URL(loc);
-      if (url.origin === siteOrigin) listed.add(url.pathname);
-    }
+    listed.add(loc);
     // 掲載先は完全な URL で書く (sitemaps.org) ので base なしで解釈する。
     const expected = missingPage(distDir, siteOrigin, undefined, loc);
     if (expected !== null) broken.push({ source, sitemap: loc, expected });
@@ -1043,7 +1040,9 @@ function brokenSitemaps(distDir, siteOrigin, requireSitemap) {
   // 宣言自体がなければ掲載先を集められないので、宣言の欠落だけを報告する。
   if (!declaresOwn) return [...broken, missingDecl];
   for (const page of REQUIRED_PAGES) {
-    if (listed.has(page)) continue;
+    // canonical と同じ完全な URL だけを数え、クエリやフラグメント付きの別 URL は
+    // 正規 URL の掲載とみなさない (#445)。
+    if (listed.has(new URL(page, siteOrigin).href)) continue;
     broken.push({ source: "robots.txt", expected: `サイトマップの ${page}` });
   }
   return broken;
