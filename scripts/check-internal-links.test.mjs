@@ -2396,6 +2396,31 @@ for (const [name, rest, ok] of [
   }
 }
 
+const downloadable = (href) => `<a download href="${href}">x</a>`;
+
+for (const [name, rest, ok] of [
+  ["しかないと失敗する", "", false],
+  ["の他に通常の導線があれば通る", toPrivacy, true],
+]) {
+  test(`トップの download 付き /privacy/ リンク${name} (#454)`, (t) => {
+    const files = {
+      "index.html": `${downloadable("/privacy/").repeat(3)}${rest}`,
+      "privacy/index.html": "",
+    };
+    assert.deepEqual(
+      check(t, files, privacyRequired).broken,
+      ok ? [] : [{ source: "index.html", expected: "/privacy/ へのリンク" }]
+    );
+  });
+}
+
+test("download 付きリンクも遷移先の実在は確認する (#454)", (t) => {
+  const files = { "index.html": downloadable("/missing.pdf") };
+  const { broken } = check(t, files);
+  assert.equal(broken.length, 1);
+  assert.equal(broken[0].href, "/missing.pdf");
+});
+
 // 404 の <main> の見出しと本文だけを検査する (#411)。
 const notFoundBodyRequired = { ...lenient, requireNotFoundBody: true };
 const missingNotFoundBody = {

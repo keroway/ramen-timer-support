@@ -269,7 +269,8 @@ export function findLinks(html) {
   const links = [];
   // <html> の lang (#367)。
   let rootLang;
-  // links のうち template の中身でも hidden でも inert でもないもの (#312, #328)。
+  // links のうち template の中身でも hidden でも inert でもなく、download も
+  // 付かないもの (#312, #328, #454)。
   const usableLinks = [];
   // template の中身でも hidden でも inert でもない公式窓口宛てのリンクがあるか
   // (#306, #322)。
@@ -555,7 +556,8 @@ export function findLinks(html) {
       attrs.has("inert") ||
       NEGATIVE_INTEGER.test(attrs.get("tabindex") ?? "");
     if (!inert && !unusable) {
-      usableLinks.push(href);
+      // download 付きは遷移せず保存するので、必須の遷移導線に数えない (#454)。
+      if (!attrs.has("download")) usableLinks.push(href);
       if (isContactMailto(href)) {
         hasContactLink = true;
         if (section) contactLangs.add(section.lang);
