@@ -2224,8 +2224,9 @@ for (const [name, page, ok] of [
       "404.html": page,
       "privacy/index.html": "",
     };
+    // ページ相対のリンク切れの報告 (#450) は除き、必須導線の報告だけを比べる。
     assert.deepEqual(
-      check(t, files, privacyRequired).broken,
+      check(t, files, privacyRequired).broken.filter((b) => !("href" in b)),
       ok ? [] : [{ source: "404.html", expected: "/privacy/ へのリンク" }]
     );
   });
@@ -2255,6 +2256,38 @@ for (const [rel, name, body] of [
     assert.deepEqual(check(t, files).broken, []);
   });
 }
+
+test("404 の本文だけが相対リンクなら、正しいリンクが残っていても失敗する (#450)", (t) => {
+  const files = {
+    "404.html": links("privacy/", "/privacy/"),
+    "privacy/index.html": "",
+  };
+  const { broken } = check(t, files);
+  assert.equal(broken.length, 1);
+  assert.equal(broken[0].href, "privacy/");
+  assert.ok(broken[0].expected.endsWith("/x/privacy/index.html"));
+});
+
+test("404 のルート相対リンクと同じ文書内のフラグメントは通る (#450)", (t) => {
+  const hrefs = ["/", "/privacy/", "", "#", "#top", "#main", "#%E6%9C%AC"];
+  const files = {
+    "404.html": `${skip("#main")}${links(...hrefs)}<main id="main"><h2 id="本"></h2></main>`,
+    "index.html": "",
+    "privacy/index.html": "",
+  };
+  assert.deepEqual(check(t, files).broken, []);
+});
+
+test("404 の同じ文書内にない id のフラグメントは失敗する (#450)", (t) => {
+  const files = { "404.html": links("#missing") };
+  assert.deepEqual(check(t, files).broken, [
+    {
+      source: "404.html",
+      href: "#missing",
+      expected: '404.html の id="missing"',
+    },
+  ]);
+});
 
 test("inert のリンクの他に操作できる導線があれば通る (#328)", (t) => {
   const page = `<a inert href="/privacy">x</a><div inert>${toPrivacy}</div>${toPrivacy}`;
@@ -2306,8 +2339,9 @@ for (const [name, page, ok] of [
       "404.html": page,
       "privacy/index.html": "",
     };
+    // ページ相対のリンク切れの報告 (#450) は除き、必須導線の報告だけを比べる。
     assert.deepEqual(
-      check(t, files, homeRequired).broken,
+      check(t, files, homeRequired).broken.filter((b) => !("href" in b)),
       ok ? [] : [missingHome]
     );
   });
