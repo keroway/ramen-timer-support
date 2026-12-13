@@ -498,8 +498,10 @@ export function findLinks(html) {
     ) {
       metaDescriptions.push(attrs.get("content") ?? "");
     }
+    // スクリプト有効時、noscript 内の viewport は適用されない (#456)。
     if (
       !inert &&
+      noscriptDepth === 0 &&
       tag === "meta" &&
       attrs.get("name")?.toLowerCase() === "viewport"
     ) {
