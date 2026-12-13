@@ -128,6 +128,40 @@ test("遷移先にない id のフラグメントは参照元と欠落先を報�
   ]);
 });
 
+for (const [name, target] of [
+  ["通常の要素", '<p id="extra">x</p>'],
+  ["raw 要素", '<textarea id="extra"></textarea>'],
+]) {
+  test(`noscript の中にしかない id (${name}) は遷移先に数えない (#455)`, (t) => {
+    const only = check(t, {
+      "index.html": `${links("#extra")}<noscript>${target}</noscript>`,
+    });
+    assert.deepEqual(only.broken, [
+      {
+        source: "index.html",
+        href: "#extra",
+        expected: 'index.html の id="extra"',
+      },
+    ]);
+    const outside = check(t, {
+      "index.html": `${links("#extra")}<noscript></noscript>${target}`,
+    });
+    assert.deepEqual(outside.broken, []);
+  });
+}
+
+test("noscript の中の main はスキップリンクの遷移先に数えない (#455)", (t) => {
+  const main = '<main id="main"></main>';
+  const options = { ...lenient, requireSkipLink: true };
+  const page = (body) => ({ "index.html": `${skip("#main")}${body}` });
+  const only = check(t, page(`<noscript>${main}</noscript>`), options);
+  assert.deepEqual(only.broken, [
+    { source: "index.html", expected: "<main> へのスキップリンク" },
+    { source: "index.html", href: "#main", expected: 'id="main"' },
+  ]);
+  assert.deepEqual(check(t, page(main), options).broken, []);
+});
+
 test("誤記したリンクは参照元と欠落先を報告する", (t) => {
   const { broken } = check(t, {
     "index.html": links("/privcay", "/privcay/"),

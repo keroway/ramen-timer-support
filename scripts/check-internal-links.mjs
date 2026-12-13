@@ -55,6 +55,7 @@
 // 404 ページの <main> に、表示される見出しと本文があることも検証する (#411)。
 // og:image の URL が HTTP か HTTPS であることも検証する (#413)。
 // 404 ページのリンクは、必須導線以外も 1 件ずつ深い URL で解決して検証する (#450)。
+// noscript の中の id はフラグメントの遷移先に数えない (#455)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -401,7 +402,12 @@ export function findLinks(html) {
     }
     const tag = groups.tag?.toLowerCase();
     // 中身がテキスト扱いの要素も、自身の id はフラグメントの遷移先になる (#360)。
-    if (groups.raw !== undefined && templateDepth === 0) {
+    // スクリプト有効時、noscript の中の id は文書に現れない (#455)。
+    if (
+      groups.raw !== undefined &&
+      templateDepth === 0 &&
+      noscriptDepth === 0
+    ) {
       const rawId = parseAttrs(groups.rawAttrs).get("id");
       if (rawId) ids.add(rawId);
     }
@@ -451,12 +457,14 @@ export function findLinks(html) {
     }
     if (!inert && tag === "html") rootLang ??= attrs.get("lang");
     const id = attrs.get("id");
-    if (id && !inert) ids.add(id);
+    // noscript の中の id は遷移先にしない (#455)。
+    const targetable = !inert && noscriptDepth === 0;
+    if (id && targetable) ids.add(id);
     // 自身か祖先が hidden (#298) か inert (#330) の main は、スキップ先として
     // 数えない。
     const unreachable =
       inHidden || inInert || attrs.has("hidden") || attrs.has("inert");
-    if (id && !inert && tag === "main" && !unreachable) mainIds.add(id);
+    if (id && targetable && tag === "main" && !unreachable) mainIds.add(id);
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
       if (!inert) hasOgImage = true;
