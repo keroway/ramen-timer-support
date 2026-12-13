@@ -54,6 +54,7 @@
 // あることも検証する (#387)。
 // 404 ページの <main> に、表示される見出しと本文があることも検証する (#411)。
 // og:image の URL が HTTP か HTTPS であることも検証する (#413)。
+// 404 ページのリンクは、必須導線以外も 1 件ずつ深い URL で解決して検証する (#450)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -875,19 +876,23 @@ function missingPage(distDir, siteOrigin, baseHref, href) {
     .join(" / ");
 }
 
-// 同一オリジンの HTML を指すリンクのフラグメントに対応する id が遷移先にあるか
-// (#360)。空と "top" は id がなくても文書の先頭を指す (HTML Standard)。
-// 実在を missingPage で確認した後に呼ぶ。戻り値は欠落内容。問題がなければ null。
-function missingAnchor(distDir, siteOrigin, baseHref, href) {
-  const url = new URL(href, baseHref);
-  const fragment = url.hash.slice(1);
-  if (url.origin !== siteOrigin || fragment === "") return null;
+// 空と "top" は id がなくても文書の先頭を指す (HTML Standard)。
+function isDocumentTop(fragment) {
   // "top" はパーセント復号後の値でも比較する (HTML Standard)。t / o / p の符号化
   // だけを戻せば判定できるので、不正な符号化があっても例外は起きない。
   const decoded = fragment.replace(/%([57]4|[46]f|[57]0)/gi, (_, hex) =>
     String.fromCharCode(Number.parseInt(hex, 16))
   );
-  if (decoded.toLowerCase() === "top") return null;
+  return decoded === "" || decoded.toLowerCase() === "top";
+}
+
+// 同一オリジンの HTML を指すリンクのフラグメントに対応する id が遷移先にあるか
+// (#360)。実在を missingPage で確認した後に呼ぶ。戻り値は欠落内容。問題がなければ
+// null。
+function missingAnchor(distDir, siteOrigin, baseHref, href) {
+  const url = new URL(href, baseHref);
+  const fragment = url.hash.slice(1);
+  if (url.origin !== siteOrigin || isDocumentTop(fragment)) return null;
   const path = candidates(distDir, decodeURIComponent(url.pathname)).find(
     (p) => isInside(distDir, p) && isFile(p)
   );
@@ -1248,9 +1253,9 @@ export function checkInternalLinks(
     if (requirePolicyDate && source === "privacy/index.html" && !hasDate) {
       broken.push({ source, expected: "最終更新日の <time datetime>" });
     }
-    const resolveFrom = baseUrl(base, pageUrl);
     // 404 は任意の URL で表示されるので、導線と CSS・アイコンは深いパスを基準に
-    // 解決する (#374, #382, #386)。スキップリンクも同じ (#393)。
+    // 解決する (#374, #382, #386)。スキップリンク (#393) とその他のリンク (#450)
+    // も同じ。
     const displayUrl =
       source === "404.html" ? new URL("/x".repeat(32), siteOrigin) : pageUrl;
     const displayFrom = baseUrl(base, displayUrl);
@@ -1453,19 +1458,25 @@ export function checkInternalLinks(
       }
     }
     for (const href of links) {
-      const expected = missingPage(distDir, siteOrigin, resolveFrom, href);
+      const samePage = isSamePage(displayUrl, displayFrom, href);
+      // 同じページ内のスキップリンクの遷移先は上で報告している。
+      if (samePage && skipTargets.includes(href)) continue;
+      // 404 の表示 URL には成果物がないので、同じ文書内の遷移はこの文書の id で
+      // 照合する。
+      if (samePage && source === "404.html") {
+        const { hash } = new URL(href, displayFrom);
+        if (!isDocumentTop(hash.slice(1)) && !hasTarget(ids, hash)) {
+          const expected = `${source} の id="${hash.slice(1)}"`;
+          broken.push({ source, href, expected });
+        }
+        continue;
+      }
+      const expected = missingPage(distDir, siteOrigin, displayFrom, href);
       if (expected !== null) {
         broken.push({ source, href, expected });
         continue;
       }
-      // 同じページ内のスキップリンクの遷移先は上で報告している。
-      if (
-        skipTargets.includes(href) &&
-        isSamePage(pageUrl, resolveFrom, href)
-      ) {
-        continue;
-      }
-      const anchor = missingAnchor(distDir, siteOrigin, resolveFrom, href);
+      const anchor = missingAnchor(distDir, siteOrigin, displayFrom, href);
       if (anchor !== null) broken.push({ source, href, expected: anchor });
     }
   }
