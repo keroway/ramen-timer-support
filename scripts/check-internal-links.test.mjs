@@ -1579,6 +1579,16 @@ for (const [name, html, ok] of [
   ["端末幅の指定がない", viewport("initial-scale=1"), false],
   ["固定幅", viewport("width=1024"), false],
   ["template 内だけの指定", `<template>${deviceViewport}</template>`, false],
+  [
+    "noscript 内だけの指定 (#456)",
+    `<head><noscript>${deviceViewport}</noscript></head>`,
+    false,
+  ],
+  [
+    "noscript の外にも指定がある (#456)",
+    `<head><noscript>${deviceViewport}</noscript>${deviceViewport}</head>`,
+    true,
+  ],
   ["固定幅との重複", `${deviceViewport}${viewport("width=1024")}`, false],
   [
     "拡大の無効化と倍率 1 の併記",
