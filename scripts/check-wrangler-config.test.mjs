@@ -18,11 +18,11 @@ const parseJsonc = (text) =>
 const checkWranglerConfig = (config) => {
   // ci.yml の PR コメントはプレビュー URL にこの Worker 名を直接埋め込む (#446)。
   assert.equal(config.name, "ramen-timer-support", "name");
-  assert.equal(config.assets?.directory, "./dist", "assets.directory");
-  assert.equal(
-    config.assets?.not_found_handling,
-    "404-page",
-    "assets.not_found_handling"
+  // html_handling などの追加でも配信が変わるため、assets は丸ごと比較する (#461)。
+  assert.deepEqual(
+    config.assets,
+    { directory: "./dist", not_found_handling: "404-page" },
+    "assets"
   );
   assert.equal(config.workers_dev, false, "workers_dev");
   assert.equal(config.preview_urls, true, "preview_urls");
@@ -49,6 +49,9 @@ const mutations = {
   "assets.not_found_handling": (config) => {
     delete config.assets.not_found_handling;
   },
+  "assets.html_handling": (config) => {
+    config.assets.html_handling = "none";
+  },
   workers_dev: (config) => {
     config.workers_dev = true;
   },
@@ -66,7 +69,8 @@ for (const [key, mutate] of Object.entries(mutations)) {
     mutate(config);
     assert.throws(
       () => checkWranglerConfig(config),
-      (error) => error.message.includes(key)
+      // assets.* は丸ごと比較するので、失敗文は "assets" になる。
+      (error) => error.message.includes(key.split(".")[0])
     );
   });
 }
