@@ -20,11 +20,35 @@
 
 Pages から Workers への切替は完了済み（[#438](https://github.com/keroway/ramen-timer-support/issues/438)）。Pages に戻す場合は次の手順を使う。
 
+切替の PR（[#439](https://github.com/keroway/ramen-timer-support/pull/439)）は revert しない。後続の変更と競合し、解消しても `check:csp:test` が失敗する構成が残るため、下の手順で差分を作る。
+
 1. Worker の Settings → Domains & Routes で `ramentimer.keroway.com` を外す
-2. Pages の Custom domains に付け直す
-3. 切替の PR（[#439](https://github.com/keroway/ramen-timer-support/pull/439)）を revert する
+2. Pages の Custom domains に付け直す。この時点の配信内容は、Pages に最後にデプロイしたもの（手順 4 のマージで最新になる）
+3. `CLOUDFLARE_API_TOKEN` に Cloudflare Pages の Edit 権限を付ける（Worker の権限だけでは Pages にデプロイできない）
+4. 次のファイル操作を 1 つの PR にまとめ、CI の成功後にマージする
+5. `deploy.yml` の成功と、`/` と `/privacy/` が 200 を返すことを確認する
 
 Pages プロジェクトは、Workers での運用が安定するまで削除しない。
+
+### 手順 4 のファイル操作
+
+配信の構成:
+
+- `.github/workflows/deploy.yml`: `wrangler-action` の `command: deploy` を次の行に置き換える。`--commit-message` は、Pages のデプロイ API が非 ASCII のコミットメッセージを拒否するため必須
+
+  ```yaml
+  command: pages deploy dist --project-name=ramen-timer-support --commit-hash=${{ github.sha }} --commit-message=${{ github.sha }}
+  ```
+
+- `.github/workflows/ci.yml`: `preview` ジョブ全体を削除する
+- `wrangler.jsonc` と `scripts/check-wrangler-config.test.mjs` を削除する（必ず両方。テストは `wrangler.jsonc` を読む）
+- `package.json`: `check:csp:test` を `node --test scripts/check-csp-scripts.test.mjs` にする
+
+記述:
+
+- `README.md`: 技術スタック表の「ホスティング」を Cloudflare Pages にする。コマンド表の `check:csp:test` から `wrangler.jsonc` の検査の説明を消す。「CI / デプロイ」のプレビューの項目を削除し、`main` への push の公開先を Cloudflare Pages にする
+- `CLAUDE.md`: 「CI / デプロイ」の `main` push の説明を Cloudflare Pages にする
+- このファイル: 冒頭の説明と表、「Secrets と権限」を Pages 向けに直し、この「切り戻し」節を削除する
 
 ## ローカル確認
 
