@@ -62,3 +62,11 @@ overrides:
   # GHSA-37g9-w4hg-h9qr (ws <8.23.0, CVSS 7.5)。
   # wrangler > miniflare 経由 (ローカル実行ランタイムのみ、デプロイ成果物には含まれない) (#261)。
   "ws@>=8.0.0 <8.23.0": ">=8.23.0 <9"
+  # GHSA-2xp8-p559-r942 / GHSA-4x64-245j-54h4 / GHSA-9j36-46c5-8qff (css-what <8.1.0, CVSS 5.3)。
+  # astro > svgo / svgo > css-select 経由 (ビルド時の SVG 最適化のみ)。親の指定は ^7 だが 7.x に修正版が
+  # 無いため major を上げる (8 系は ESM-only)。osv-scanner 2.7.1 化で初めて検出 (2026-12-16)。
+  # svgo と css-select の両方が css-what 8 系を要求する版になったら削除する。
+  "css-what@<8.1.0": ">=8.1.0 <9"
+  # GHSA-rfgr-cjwv-66j6 (semver <7.8.6, CVSS 6.2)。@astrojs/check の言語サーバ経由 (型チェック時のみ)。
+  # osv-scanner 2.7.1 化で初めて検出 (2026-12-16)。依存元が 7.8.6 以上を要求したら削除する。
+  "semver@>=7.0.0 <7.8.6": ">=7.8.6 <8"
