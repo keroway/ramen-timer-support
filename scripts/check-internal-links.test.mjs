@@ -984,6 +984,21 @@ for (const [name, page, missing] of [
     `${icon("icon", "data:,")}${icon("apple-touch-icon", "https://other.example/x.png")}`,
     ["icon", "apple-touch-icon"],
   ],
+  [
+    "icon が head の noscript 内にしかない",
+    `<head><noscript>${favicon}</noscript>${appleIcon}</head>`,
+    ["icon"],
+  ],
+  [
+    "apple-touch-icon が head の noscript 内にしかない",
+    `<head>${favicon}<noscript>${appleIcon}</noscript></head>`,
+    ["apple-touch-icon"],
+  ],
+  [
+    "両方のタグが head の noscript 内にしかない",
+    `<head><noscript>${bothIcons}</noscript></head>`,
+    ["icon", "apple-touch-icon"],
+  ],
 ]) {
   test(`画像が残っていても${name}ページは失敗する (#334)`, (t) => {
     const { broken } = check(
@@ -1054,6 +1069,12 @@ test("実寸と異なる sizes の Apple Touch Icon は失敗する (#366)", (t)
 
 test("両方のアイコンがあれば通る (#334)", (t) => {
   const files = { ...iconFiles, "index.html": bothIcons };
+  assert.deepEqual(check(t, files, iconRequired), { count: 1, broken: [] });
+});
+
+test("noscript の外にも両方のアイコンがあれば通る (#466)", (t) => {
+  const page = `<head><noscript>${bothIcons}</noscript>${bothIcons}</head>`;
+  const files = { ...iconFiles, "index.html": page };
   assert.deepEqual(check(t, files, iconRequired), { count: 1, broken: [] });
 });
 

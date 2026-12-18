@@ -1429,8 +1429,9 @@ export function checkInternalLinks(
     // 参照先の実在は下の照合が担う。ここではタグの削除を検出する (#334)。
     for (const required of requireIcons ? REQUIRED_ICON_RELS : []) {
       const hasIcon = assets.some(
-        ({ rels, href, inert }) =>
+        ({ rels, href, inert, inNoscript }) =>
           !inert &&
+          !inNoscript &&
           rels.includes(required) &&
           URL.canParse(href, displayFrom) &&
           new URL(href, displayFrom).origin === siteOrigin
