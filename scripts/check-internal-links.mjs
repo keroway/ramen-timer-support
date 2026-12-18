@@ -57,6 +57,7 @@
 // 404 ページのリンクは、必須導線以外も 1 件ずつ深い URL で解決して検証する (#450)。
 // noscript の中の id はフラグメントの遷移先に数えない (#455)。
 // noscript の中の noindex・canonical・OGP は必須の指定に数えない (#469)。
+// 404 の og:image の参照も、深い URL で解決して検証する (#472)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -1397,9 +1398,9 @@ export function checkInternalLinks(
     }
     for (const ogImage of ogImages) {
       const expected =
-        nonHttpImageUrl(pageUrl, ogImage) ??
-        missingFile(distDir, siteOrigin, pageUrl, ogImage) ??
-        nonImageFile(distDir, siteOrigin, pageUrl, ogImage);
+        nonHttpImageUrl(displayUrl, ogImage) ??
+        missingFile(distDir, siteOrigin, displayUrl, ogImage) ??
+        nonImageFile(distDir, siteOrigin, displayUrl, ogImage);
       if (expected !== null) {
         broken.push({ source, ogImage, expected });
         continue;
@@ -1407,7 +1408,7 @@ export function checkInternalLinks(
       for (const size of wrongImageSizes(
         distDir,
         siteOrigin,
-        pageUrl,
+        displayUrl,
         ogImage,
         ogSizes
       )) {
