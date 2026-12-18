@@ -392,7 +392,10 @@ export function findLinks(html) {
       if (end === "main" && mainDepth > 0) mainDepth -= 1;
       if (end === "noscript" && noscriptDepth > 0) noscriptDepth -= 1;
       if (end === "h3" && itemHeading !== undefined) {
-        item = /^\s*(\d+)\./.exec(decodeCharRefs(itemHeading))?.[1];
+        // 番号だけで項目名のない見出しは項目に数えない (#473)。
+        const [, number, name] =
+          /^\s*(\d+)\.(.*)$/s.exec(decodeCharRefs(itemHeading)) ?? [];
+        item = name?.trim() ? number : undefined;
         itemHeading = undefined;
       }
       if (section && end === "section") {
