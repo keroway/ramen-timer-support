@@ -1609,6 +1609,41 @@ test("本番の既定値で揃った成果物は通る", (t) => {
   });
 });
 
+// noscript の中だけの指定は、削除した場合と同じ不足になる (#469)。
+const inNoscript = (html) => `<head><noscript>${html}</noscript></head>`;
+
+test("noscript 内だけの 404 の noindex は欠落にする (#469)", (t) => {
+  const run = (notFound) =>
+    check(t, { "404.html": notFound }, robotsRequired).broken;
+  const noindex = robotsMeta("noindex");
+  assert.deepEqual(run(inNoscript(noindex)), run(""));
+  assert.equal(run(inNoscript(noindex)).length, 1);
+  assert.deepEqual(run(`${inNoscript(noindex)}${noindex}`), []);
+});
+
+test("掲載必須ページは noscript 内の noindex も失敗にする (#469)", (t) => {
+  const files = { "index.html": inNoscript(robotsMeta("noindex")) };
+  assert.deepEqual(check(t, files, robotsRequired).broken, [
+    { source: "index.html", expected: "noindex のない robots meta タグ" },
+  ]);
+});
+
+for (const [name, tags, options, count] of [
+  ["canonical", canonical(`${ORIGIN}/`), canonicalRequired, 1],
+  ["og:url", ogUrl(`${ORIGIN}/`), canonicalRequired, 1],
+  ["og:title と og:description", ogText, ogTextRequired, 2],
+  ["og:image", og("https://other.example/a.png"), ogRequired, 1],
+]) {
+  test(`noscript 内だけの ${name} は欠落にする (#469)`, (t) => {
+    const base = `${selfUrl(`${ORIGIN}/`)}${ogText}${og("https://other.example/a.png")}`;
+    const rest = base.replace(tags, "");
+    const run = (page) => check(t, { "index.html": page }, options).broken;
+    assert.deepEqual(run(`${rest}${inNoscript(tags)}`), run(rest));
+    assert.equal(run(rest).length, count);
+    assert.deepEqual(run(`${rest}${inNoscript(tags)}${tags}`), []);
+  });
+}
+
 // viewport の meta タグだけを本番と同じ既定値で検査する (#387)。
 const viewportRequired = { ...lenient, requireViewport: true };
 for (const [name, html, ok] of [
