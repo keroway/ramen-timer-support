@@ -808,6 +808,28 @@ test("空の og:image と .html でしか解決できない og:image は失敗�
   );
 });
 
+// 404 は任意の URL で表示されるので、ページ相対の og:image は届かない (#472)。
+test("404 のページ相対の og:image は失敗する (#472)", (t) => {
+  const { broken } = check(t, {
+    "404.html": og("og-image.png"),
+    "og-image.png": PNG,
+  });
+  assert.deepEqual(
+    broken.map((b) => [b.source, b.ogImage]),
+    [["404.html", "og-image.png"]]
+  );
+});
+
+for (const ogImage of [`${ORIGIN}/og-image.png`, "/og-image.png"]) {
+  test(`404 の og:image は深い URL でも解決できれば通る (#472): ${ogImage}`, (t) => {
+    const result = check(t, {
+      "404.html": `${og(ogImage)}${ogSize("width", 1)}`,
+      "og-image.png": PNG,
+    });
+    assert.deepEqual(result, { count: 1, broken: [] });
+  });
+}
+
 // og:image の必須化だけを本番と同じ既定値で検査する (#292)。
 const ogRequired = {
   requireHomeLink: false,
