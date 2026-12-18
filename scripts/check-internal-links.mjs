@@ -56,6 +56,7 @@
 // og:image の URL が HTTP か HTTPS であることも検証する (#413)。
 // 404 ページのリンクは、必須導線以外も 1 件ずつ深い URL で解決して検証する (#450)。
 // noscript の中の id はフラグメントの遷移先に数えない (#455)。
+// noscript の中の noindex・canonical・OGP は必須の指定に数えない (#469)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -290,6 +291,7 @@ export function findLinks(html) {
   let hasOgImage = false;
   const ogSizes = [];
   let noindex = false;
+  let anyNoindex = false;
   // viewport の meta タグの content (#387)。
   const viewports = [];
   const canonicals = [];
@@ -467,17 +469,25 @@ export function findLinks(html) {
     if (id && targetable && tag === "main" && !unreachable) mainIds.add(id);
     if (tag === "meta" && attrs.get("property") === "og:image") {
       ogImages.push(attrs.get("content") ?? "");
-      if (!inert) hasOgImage = true;
+      // スクリプト有効時、noscript 内の meta と canonical は働かないので、必須の
+      // 判定に数えない (#469)。
+      if (!inert && noscriptDepth === 0) hasOgImage = true;
     }
     if (!inert && tag === "meta") {
       const axis = /^og:image:(width|height)$/.exec(attrs.get("property"))?.[1];
       if (axis) ogSizes.push({ axis, value: attrs.get("content") ?? "" });
     }
-    if (!inert && tag === "meta" && attrs.get("property") === "og:url") {
+    if (
+      !inert &&
+      noscriptDepth === 0 &&
+      tag === "meta" &&
+      attrs.get("property") === "og:url"
+    ) {
       ogUrls.push(attrs.get("content") ?? "");
     }
     if (
       !inert &&
+      noscriptDepth === 0 &&
       tag === "meta" &&
       OG_TEXT_PROPERTIES.includes(attrs.get("property"))
     ) {
@@ -514,7 +524,13 @@ export function findLinks(html) {
       attrs.get("name")?.toLowerCase() === "robots"
     ) {
       const rules = (attrs.get("content") ?? "").toLowerCase().split(",");
-      noindex ||= rules.some((r) => ["noindex", "none"].includes(r.trim()));
+      const isNoindex = rules.some((r) =>
+        ["noindex", "none"].includes(r.trim())
+      );
+      anyNoindex ||= isNoindex;
+      // 404 に必須の noindex は noscript の外にあるものだけを数える (#469)。
+      // noindex の禁止は、noscript 内の指定も失敗にする。
+      noindex ||= isNoindex && noscriptDepth === 0;
     }
     if (tag === "link") {
       const rels = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
@@ -524,7 +540,9 @@ export function findLinks(html) {
         : rels.find((r) => ASSET_RELS.has(r));
       const offScreen = neverMatchesScreen(attrs.get("media"));
       const href = attrs.get("href") ?? "";
-      if (!inert && rels.includes("canonical")) canonicals.push(href);
+      if (!inert && noscriptDepth === 0 && rels.includes("canonical")) {
+        canonicals.push(href);
+      }
       // disabled の stylesheet は読み込まれない (HTML Standard, link 要素) (#316)。
       const disabled = attrs.has("disabled");
       const sizes = attrs.get("sizes");
@@ -593,6 +611,7 @@ export function findLinks(html) {
     ogSizes,
     hasContactLink,
     noindex,
+    anyNoindex,
     viewports,
     canonicals,
     ogUrls,
@@ -1211,6 +1230,7 @@ export function checkInternalLinks(
       ogSizes,
       hasContactLink,
       noindex,
+      anyNoindex,
       viewports,
       canonicals,
       ogUrls,
@@ -1332,7 +1352,7 @@ export function checkInternalLinks(
     if (
       requireRobots &&
       wantsNoindex !== undefined &&
-      wantsNoindex !== noindex
+      wantsNoindex !== (wantsNoindex ? noindex : anyNoindex)
     ) {
       const expected = wantsNoindex
         ? "noindex の robots meta タグ"
