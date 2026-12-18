@@ -257,6 +257,23 @@ test("main 以外を指すスキップリンクだけでは通らない", (t) =>
   ]);
 });
 
+const downloadSkip = '<a href="#main" class="skip-link" download>x</a>';
+
+for (const [name, rest, ok] of [
+  ["だけでは失敗する", "", false],
+  ["の他に通常のスキップリンクがあれば通る", skip("#main"), true],
+]) {
+  test(`download 付きのスキップリンク${name} (#468)`, (t) => {
+    const page = `${downloadSkip}${rest}<main id="main"></main>`;
+    assert.deepEqual(
+      check(t, { "index.html": page }, skipRequired).broken,
+      ok
+        ? []
+        : [{ source: "index.html", expected: "<main> へのスキップリンク" }]
+    );
+  });
+}
+
 const hiddenSkip = '<a href="#main" class="skip-link" hidden>x</a>';
 
 test("hidden 付きのスキップリンクだけでは全ページが失敗する", (t) => {

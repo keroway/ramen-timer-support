@@ -576,7 +576,8 @@ export function findLinks(html) {
     const classes = (attrs.get("class") ?? "").split(/\s+/);
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
-      if (!unusable) usableSkipTargets.push(href);
+      // download 付きは本文へ移動せず保存するので、必須の導線に数えない (#468)。
+      if (!unusable && !attrs.has("download")) usableSkipTargets.push(href);
     }
   }
   return {
