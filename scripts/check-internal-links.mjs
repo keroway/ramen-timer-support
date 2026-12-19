@@ -638,7 +638,11 @@ export function findLinks(html) {
     if (!inert && classes.includes("skip-link") && href.startsWith("#")) {
       skipTargets.push(href);
       // download 付きは本文へ移動せず保存するので、必須の導線に数えない (#468)。
-      if (!unusable && !attrs.has("download")) usableSkipTargets.push(href);
+      // target=_blank は別タブで開くので、表示中の文書の本文へは移動しない (#482)。
+      const opensNewTab = attrs.get("target")?.toLowerCase() === "_blank";
+      if (!unusable && !attrs.has("download") && !opensNewTab) {
+        usableSkipTargets.push(href);
+      }
     }
   }
   return {
