@@ -884,6 +884,11 @@ const missingOgText = (source, property) => ({
 
 for (const [name, page, missing] of [
   ["両方あれば通る", ogText, []],
+  [
+    "値が参照の書き方を表す文字列なら通る (#476)",
+    `${ogMeta("title", "&amp;#8203;")}${ogMeta("description", "&amp;nbsp;")}`,
+    [],
+  ],
   ["両方ないと失敗する", "", ["title", "description"]],
   ["og:title がないと失敗する", ogDescription, ["title"]],
   ["og:description がないと失敗する", ogTitle, ["description"]],
@@ -927,6 +932,11 @@ const headOf = (html) => `<head>${html}</head>`;
 
 for (const [name, page, fails] of [
   ["あれば通る", headOf(metaDesc("説明")), false],
+  [
+    "参照の書き方を表す文字列なら通る (#476)",
+    headOf(metaDesc("&amp;#8203;")),
+    false,
+  ],
   ["なければ失敗する", headOf(""), true],
   ["空か空白だけだと失敗する", headOf(metaDesc(" &nbsp;")), true],
   ["content 属性がないと失敗する", headOf('<meta name="description">'), true],
@@ -2177,6 +2187,15 @@ for (const [lang, other] of [
       "空白の文字参照だけにした (#335)",
       langSection(lang, "<p>&nbsp;&nbsp &#160;&#xA0;&#X3000;&emsp;&Tab;</p>"),
     ],
+    ["ゼロ幅スペースだけにした (#476)", langSection(lang, "<p>\u200B</p>")],
+    [
+      "ゼロ幅スペースの数値文字参照だけにした (#476)",
+      langSection(lang, "<p>&#8203;&#x200B;</p>"),
+    ],
+    [
+      "ゼロ幅スペースの名前付き参照だけにした (#476)",
+      langSection(lang, "<p>&ZeroWidthSpace;&NegativeThinSpace;</p>"),
+    ],
     ["コメントだけにした", langSection(lang, "<!-- <p>x</p> -->")],
     ["hidden にした", `<div hidden>${langSection(lang)}</div>`],
     ["本文を hidden にした", langSection(lang, "<p hidden>x</p>")],
@@ -2196,7 +2215,15 @@ for (const [lang, other] of [
   }
 }
 
-for (const body of ["&nbsp;text&nbsp;", "&amp;", "&#x41;"]) {
+for (const body of [
+  "&nbsp;text&nbsp;",
+  "&amp;",
+  "&#x41;",
+  // ゼロ幅スペースを含んでも、他に文字があれば本文 (#476)。
+  "\u200Btext",
+  "te&#8203;xt",
+  "&ZeroWidthSpace;text",
+]) {
   test(`文字参照を含む本文 ${body} は通る (#335)`, (t) => {
     const page = `${langSection("ja")}${langSection("en", `<p>${body}</p>`)}`;
     const result = check(t, { "privacy/index.html": page }, langRequired);
