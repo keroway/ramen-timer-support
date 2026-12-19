@@ -2855,6 +2855,36 @@ for (const [name, inner] of [
   });
 }
 
+// open のない dialog の中身は表示も操作もできない (#483)。
+for (const [name, wrap, shown] of [
+  ["閉じた dialog の中だけだと数えない", (s) => `<dialog>${s}</dialog>`, false],
+  [
+    "閉じた dialog の入れ子の中だと数えない",
+    (s) => `<dialog open><dialog><div></div>${s}</dialog></dialog>`,
+    false,
+  ],
+  [
+    "open 付き dialog の中なら数える",
+    (s) => `<dialog open>${s}</dialog>`,
+    true,
+  ],
+  ["閉じた dialog の後なら数える", (s) => `<dialog></dialog>${s}`, true],
+]) {
+  test(`必須要素は${name} (#483)`, () => {
+    const found = findLinks(
+      `<main id="main">${wrap(
+        '<h1>Title</h1><p>Body</p><a href="/privacy/">Privacy</a><a href="mailto:app@keroway.com">Mail</a><a class="skip-link" href="#main">Skip</a>'
+      )}</main>`
+    );
+    assert.deepEqual(
+      [found.mainH1, found.mainBody, found.hasContactLink],
+      [shown, shown, shown]
+    );
+    assert.equal(found.usableLinks.length, shown ? 3 : 0);
+    assert.equal(found.usableSkipTargets.length, shown ? 1 : 0);
+  });
+}
+
 test("dist 外を指すパスと NUL を含むパスはリンク切れにする", (t) => {
   // "/..%2F<dist 名>-x" は dist の外 (兄弟) を指す。そこに実ファイルがあっても不可。
   const dist = mkdtempSync(join(tmpdir(), "links-"));

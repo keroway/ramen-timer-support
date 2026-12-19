@@ -60,6 +60,7 @@
 // 404 の og:image の参照も、深い URL で解決して検証する (#472)。
 // トップとプライバシーポリシーの <main> に、表示される空でない h1 があることも
 // 検証する (#478)。
+// open のない <dialog> の中身は、表示や操作を求める判定に数えない (#483)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -452,6 +453,8 @@ export function findLinks(html) {
     const inert = templateDepth > 0;
     if (tag === "template") templateDepth += 1;
     const attrs = parseAttrs(groups.attrs);
+    // open のない <dialog> は中身ごと表示されないので、hidden と同じに扱う (#483)。
+    if (tag === "dialog" && !attrs.has("open")) attrs.set("hidden", "");
     // 表示テキストの判定に使う content は未復号で持ち、hasVisibleText で 1 回だけ
     // 復号する (#476)。
     const rawContent = () =>
