@@ -423,6 +423,10 @@ export function findLinks(html) {
     const inert = templateDepth > 0;
     if (tag === "template") templateDepth += 1;
     const attrs = parseAttrs(groups.attrs);
+    // 表示テキストの判定に使う content は未復号で持ち、hasVisibleText で 1 回だけ
+    // 復号する (#476)。
+    const rawContent = () =>
+      parseAttrs(groups.attrs, (raw) => raw).get("content") ?? "";
     const inHidden = hidden.inside();
     const inInert = inertAttr.inside();
     let inClosedDetails = false;
@@ -497,7 +501,7 @@ export function findLinks(html) {
       OG_TEXT_PROPERTIES.includes(attrs.get("property"))
     ) {
       const property = attrs.get("property");
-      ogTexts.push({ property, content: attrs.get("content") ?? "" });
+      ogTexts.push({ property, content: rawContent() });
     }
     if (!inert) {
       if (tag === "head") inHead = true;
@@ -511,7 +515,7 @@ export function findLinks(html) {
       tag === "meta" &&
       attrs.get("name")?.toLowerCase() === "description"
     ) {
-      metaDescriptions.push(attrs.get("content") ?? "");
+      metaDescriptions.push(rawContent());
     }
     // スクリプト有効時、noscript 内の viewport は適用されない (#456)。
     if (
