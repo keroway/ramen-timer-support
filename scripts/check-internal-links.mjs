@@ -322,7 +322,7 @@ export function findLinks(html) {
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
   // スキップリンクとその遷移先 (#287) には数えない。
   let templateDepth = 0;
-  // 見出し以外の表示テキストを持つ <section lang> の言語 (#311)。
+  // 見出し以外に文字か数字を持つ <section lang> の言語 (#311, #484)。
   const bodyLangs = new Set();
   // 操作できる公式窓口リンクを持つ <section lang> の言語 (#340)。
   const contactLangs = new Set();
@@ -371,7 +371,7 @@ export function findLinks(html) {
       templateDepth === 0 &&
       noscriptDepth === 0 &&
       !hidden.inside() &&
-      hasVisibleText(html.slice(textStart, index))
+      hasWords(html.slice(textStart, index))
     ) {
       bodyLangs.add(section.lang);
       if (item !== undefined) bodyItems.add(`${section.lang}:${item}`);
