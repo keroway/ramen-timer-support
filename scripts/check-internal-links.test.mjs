@@ -2641,6 +2641,29 @@ for (const [name, page, ok] of [
     false,
   ],
   ["main がないと失敗する", `${shared}<h1>見出し</h1><p>本文</p>`, false],
+  // リンクのラベル・区切り記号・summary は説明文にしない (#477)。
+  [
+    "見出しと戻るリンクだけだと失敗する",
+    mainOf('<h1>見出し</h1><p><a href="/">戻る</a></p>'),
+    false,
+  ],
+  [
+    "説明段落を消して区切り付きの導線と折りたたみが残ると失敗する",
+    mainOf(
+      '<h1>見出し</h1><p><a href="/">戻る</a> ・ &middot; &#x30FB; <a href="/privacy/"><span>方針</span></a></p><details><summary><span>のぞく</span></summary><p>中身</p></details>'
+    ),
+    false,
+  ],
+  [
+    "説明と導線が揃えば通る",
+    mainOf('<h1>見出し</h1><p>説明です。</p><p><a href="/">戻る</a></p>'),
+    true,
+  ],
+  [
+    "リンクを含む説明文は通る",
+    mainOf('<h1>見出し</h1><p><a href="/">トップ</a>からお探しください</p>'),
+    true,
+  ],
 ]) {
   test(`404 の ${name} (#411)`, (t) => {
     const files = {

@@ -127,6 +127,14 @@ function hasVisibleText(text) {
   return decodeCharRefs(text).replaceAll("\u200B", "").trim() !== "";
 }
 
+// テキストに文字か数字があるか。区切り記号だけの文は説明文にしない (#477)。
+// 復号しない名前付き参照 (&middot; など) の参照名は文字に数えない。
+function hasWords(text) {
+  return /\p{L}|\p{N}/u.test(
+    decodeCharRefs(text).replace(/&[a-z][a-z\d]*;/gi, "")
+  );
+}
+
 // 数値文字参照を復号し、空白の名前付き参照は空白にする。
 function decodeCharRefs(text) {
   return text.replace(CHAR_REF, (ref, hex, dec) => {
@@ -328,6 +336,9 @@ export function findLinks(html) {
   let mainDepth = 0;
   let mainHeading = false;
   let mainBody = false;
+  // リンクのラベルと summary は本文に数えない (#477)。
+  let inLink = false;
+  let inSummary = false;
   // 日付の datetime と同じテキストを表示する <time> があるか (#318, #329)。
   let hasDate = false;
   // 開いている表示される <time> の { date: datetime の日付, text, depth }。
@@ -369,7 +380,13 @@ export function findLinks(html) {
       hasVisibleText(html.slice(textStart, index))
     ) {
       if (inHeading) mainHeading = true;
-      else mainBody = true;
+      else if (
+        !inLink &&
+        !inSummary &&
+        hasWords(html.slice(textStart, index))
+      ) {
+        mainBody = true;
+      }
     }
     if (
       itemHeading !== undefined &&
@@ -389,6 +406,8 @@ export function findLinks(html) {
     }
     if (templateDepth === 0 && end !== undefined) {
       if (/^h[1-6]$/.test(end)) inHeading = false;
+      if (end === "a") inLink = false;
+      if (end === "summary") inSummary = false;
       if (end === "head") inHead = false;
       if (end === "main" && mainDepth > 0) mainDepth -= 1;
       if (end === "noscript" && noscriptDepth > 0) noscriptDepth -= 1;
@@ -450,6 +469,8 @@ export function findLinks(html) {
     // <br> は表示を分断する。
     if (time && shown && tag === "br") time.text += "\n";
     if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
+    if (!inert && tag === "a") inLink = true;
+    if (!inert && tag === "summary") inSummary = true;
     if (!inert && tag === "main") {
       if (mainDepth > 0) mainDepth += 1;
       else if (shown) mainDepth = 1;
