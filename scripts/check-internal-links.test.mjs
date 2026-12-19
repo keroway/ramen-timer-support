@@ -2177,6 +2177,15 @@ for (const [lang, other] of [
       "空白の文字参照だけにした (#335)",
       langSection(lang, "<p>&nbsp;&nbsp &#160;&#xA0;&#X3000;&emsp;&Tab;</p>"),
     ],
+    ["ゼロ幅スペースだけにした (#476)", langSection(lang, "<p>\u200B</p>")],
+    [
+      "ゼロ幅スペースの数値文字参照だけにした (#476)",
+      langSection(lang, "<p>&#8203;&#x200B;</p>"),
+    ],
+    [
+      "ゼロ幅スペースの名前付き参照だけにした (#476)",
+      langSection(lang, "<p>&ZeroWidthSpace;&NegativeThinSpace;</p>"),
+    ],
     ["コメントだけにした", langSection(lang, "<!-- <p>x</p> -->")],
     ["hidden にした", `<div hidden>${langSection(lang)}</div>`],
     ["本文を hidden にした", langSection(lang, "<p hidden>x</p>")],
@@ -2196,7 +2205,15 @@ for (const [lang, other] of [
   }
 }
 
-for (const body of ["&nbsp;text&nbsp;", "&amp;", "&#x41;"]) {
+for (const body of [
+  "&nbsp;text&nbsp;",
+  "&amp;",
+  "&#x41;",
+  // ゼロ幅スペースを含んでも、他に文字があれば本文 (#476)。
+  "\u200Btext",
+  "te&#8203;xt",
+  "&ZeroWidthSpace;text",
+]) {
   test(`文字参照を含む本文 ${body} は通る (#335)`, (t) => {
     const page = `${langSection("ja")}${langSection("en", `<p>${body}</p>`)}`;
     const result = check(t, { "privacy/index.html": page }, langRequired);

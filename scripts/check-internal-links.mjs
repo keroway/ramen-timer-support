@@ -116,14 +116,15 @@ function neverMatchesScreen(media) {
     );
 }
 
-// 空白を表す文字参照。nbsp と数値参照はセミコロンなしでも復号される
-// (HTML Standard, character reference state)。
+// 空白とゼロ幅スペースを表す文字参照。nbsp と数値参照はセミコロンなしでも
+// 復号される (HTML Standard, character reference state)。
 const CHAR_REF =
-  /&(?:#[xX]([\da-fA-F]+);?|#(\d+);?|nbsp;?|(?:NonBreakingSpace|ensp|emsp|emsp1[34]|numsp|puncsp|thinsp|ThinSpace|hairsp|VeryThinSpace|MediumSpace|Tab|NewLine);)/g;
+  /&(?:#[xX]([\da-fA-F]+);?|#(\d+);?|nbsp;?|(?:NonBreakingSpace|ensp|emsp|emsp1[34]|numsp|puncsp|thinsp|ThinSpace|hairsp|VeryThinSpace|MediumSpace|Tab|NewLine|ZeroWidthSpace|Negative(?:VeryThin|Thin|Medium|Thick)Space);)/g;
 
 // テキストが空白 (文字参照で表されたものを含む) 以外を持つか (#335)。
+// ゼロ幅スペース (U+200B) は trim で除かれないが、表示されない (#476)。
 function hasVisibleText(text) {
-  return decodeCharRefs(text).trim() !== "";
+  return decodeCharRefs(text).replaceAll("\u200B", "").trim() !== "";
 }
 
 // 数値文字参照を復号し、空白の名前付き参照は空白にする。
