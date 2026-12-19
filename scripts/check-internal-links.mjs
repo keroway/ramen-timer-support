@@ -58,6 +58,8 @@
 // noscript の中の id はフラグメントの遷移先に数えない (#455)。
 // noscript の中の noindex・canonical・OGP は必須の指定に数えない (#469)。
 // 404 の og:image の参照も、深い URL で解決して検証する (#472)。
+// トップとプライバシーポリシーの <main> に、表示される空でない h1 があることも
+// 検証する (#478)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -335,6 +337,9 @@ export function findLinks(html) {
   // があるか (#411)。
   let mainDepth = 0;
   let mainHeading = false;
+  // そのうち h1 の表示テキストがあるか (#478)。
+  let mainH1 = false;
+  let inH1 = false;
   let mainBody = false;
   // リンクのラベルと summary は本文に数えない (#477)。
   let inLink = false;
@@ -379,8 +384,10 @@ export function findLinks(html) {
       !details.hides() &&
       hasVisibleText(html.slice(textStart, index))
     ) {
-      if (inHeading) mainHeading = true;
-      else if (
+      if (inHeading) {
+        mainHeading = true;
+        mainH1 ||= inH1;
+      } else if (
         !inLink &&
         !inSummary &&
         hasWords(html.slice(textStart, index))
@@ -405,7 +412,10 @@ export function findLinks(html) {
       details.close(end);
     }
     if (templateDepth === 0 && end !== undefined) {
-      if (/^h[1-6]$/.test(end)) inHeading = false;
+      if (/^h[1-6]$/.test(end)) {
+        inHeading = false;
+        inH1 = false;
+      }
       if (end === "a") inLink = false;
       if (end === "summary") inSummary = false;
       if (end === "head") inHead = false;
@@ -468,7 +478,10 @@ export function findLinks(html) {
     }
     // <br> は表示を分断する。
     if (time && shown && tag === "br") time.text += "\n";
-    if (!inert && /^h[1-6]$/.test(tag)) inHeading = true;
+    if (!inert && /^h[1-6]$/.test(tag)) {
+      inHeading = true;
+      inH1 = tag === "h1";
+    }
     if (!inert && tag === "a") inLink = true;
     if (!inert && tag === "summary") inSummary = true;
     if (!inert && tag === "main") {
@@ -654,6 +667,7 @@ export function findLinks(html) {
     hasDate,
     rootLang,
     mainHeading,
+    mainH1,
     mainBody,
   };
 }
@@ -1236,6 +1250,7 @@ export function checkInternalLinks(
     requireViewport = true,
     requireMetaDescription = true,
     requireNotFoundBody = true,
+    requireMainH1 = true,
   } = {}
 ) {
   const broken = [];
@@ -1273,8 +1288,12 @@ export function checkInternalLinks(
       hasDate,
       rootLang,
       mainHeading,
+      mainH1,
       mainBody,
     } = findLinks(readFileSync(file, "utf8"));
+    if (requireMainH1 && CANONICAL_PAGES.has(source) && !mainH1) {
+      broken.push({ source, expected: "<main> 内の空でない h1" });
+    }
     if (
       requireNotFoundBody &&
       source === "404.html" &&
