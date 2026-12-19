@@ -276,6 +276,30 @@ for (const [name, rest, ok] of [
   });
 }
 
+const targetSkip = (target) =>
+  `<a href="#main" class="skip-link" target="${target}">x</a>`;
+
+for (const [name, page, ok] of [
+  ["_blank だけでは失敗する", targetSkip("_blank"), false],
+  ["_BLANK だけでは失敗する", targetSkip("_BLANK"), false],
+  [
+    "_blank の他に指定なしのリンクがあれば通る",
+    `${targetSkip("_blank")}${skip("#main")}`,
+    true,
+  ],
+  ["_self なら通る", targetSkip("_self"), true],
+]) {
+  test(`target のスキップリンク: ${name} (#482)`, (t) => {
+    assert.deepEqual(
+      check(t, { "index.html": `${page}<main id="main"></main>` }, skipRequired)
+        .broken,
+      ok
+        ? []
+        : [{ source: "index.html", expected: "<main> へのスキップリンク" }]
+    );
+  });
+}
+
 const hiddenSkip = '<a href="#main" class="skip-link" hidden>x</a>';
 
 test("hidden 付きのスキップリンクだけでは全ページが失敗する", (t) => {
