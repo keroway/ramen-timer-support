@@ -131,10 +131,11 @@ function hasVisibleText(text) {
 }
 
 // テキストに文字か数字があるか。区切り記号だけの文は説明文にしない (#477)。
-// 復号しない名前付き参照 (&middot; など) の参照名は文字に数えない。
+// 復号しない名前付き参照の参照名は、セミコロンなし (&middot) でも文字に数えない。
+// 参照名は数値参照の復号前に除く (&#38;middot; は "&middot;" と表示される) (#484)。
 function hasWords(text) {
   return /\p{L}|\p{N}/u.test(
-    decodeCharRefs(text).replace(/&[a-z][a-z\d]*;/gi, "")
+    decodeCharRefs(text.replace(/&[a-z][a-z\d]*;?/gi, ""))
   );
 }
 

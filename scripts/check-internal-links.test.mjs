@@ -2260,6 +2260,8 @@ for (const [lang, other] of [
 for (const body of [
   "&nbsp;text&nbsp;",
   "&#x41;",
+  // "&middot;" という文字列として表示される (#484)。
+  "&#38;middot;",
   // ゼロ幅スペースを含んでも、他に文字があれば本文 (#476)。
   "\u200Btext",
   "te&#8203;xt",
@@ -2336,6 +2338,10 @@ for (const [name, item] of [
   [
     "本文を区切り記号の数値参照だけにした (#484)",
     "<h3>1. 項目</h3><p>&#x30FB;&#183;</p>",
+  ],
+  [
+    "本文をセミコロンなしの区切り記号参照だけにした (#484)",
+    "<h3>1. 項目</h3><p>&middot &amp</p>",
   ],
   ["template に入れた", `<template>${policyItem(1)}</template>`],
   [
