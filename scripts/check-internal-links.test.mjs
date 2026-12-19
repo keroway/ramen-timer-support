@@ -2233,6 +2233,11 @@ for (const [lang, other] of [
       "ゼロ幅スペースの名前付き参照だけにした (#476)",
       langSection(lang, "<p>&ZeroWidthSpace;&NegativeThinSpace;</p>"),
     ],
+    ["中点だけにした (#484)", langSection(lang, "<p>・</p>")],
+    [
+      "区切り記号の文字参照だけにした (#484)",
+      langSection(lang, "<p>&middot; &#x30FB; &amp;</p>"),
+    ],
     ["コメントだけにした", langSection(lang, "<!-- <p>x</p> -->")],
     ["hidden にした", `<div hidden>${langSection(lang)}</div>`],
     ["本文を hidden にした", langSection(lang, "<p hidden>x</p>")],
@@ -2254,8 +2259,9 @@ for (const [lang, other] of [
 
 for (const body of [
   "&nbsp;text&nbsp;",
-  "&amp;",
   "&#x41;",
+  // "&middot;" という文字列として表示される (#484)。
+  "&#38;middot;",
   // ゼロ幅スペースを含んでも、他に文字があれば本文 (#476)。
   "\u200Btext",
   "te&#8203;xt",
@@ -2286,6 +2292,7 @@ test("日英とも項目 1〜7 が揃っていれば通る (#356)", (t) => {
 
 for (const [name, item] of [
   ["番号を文字参照で書いた", "<h3>1&#46; 項目</h3><p>本文</p>"],
+  ["本文が中点を含む英語 (#484)", "<h3>1. Data</h3><p>・ None &middot;</p>"],
   [
     "途中に hidden の見出しがある",
     "<h3>1. 項目</h3><div hidden><h3>補足</h3></div><p>本文</p>",
@@ -2326,6 +2333,16 @@ for (const [name, item] of [
   ],
   ["本文を hidden にした", "<h3>1. 項目</h3><p hidden>本文</p>"],
   ["見出しを hidden にした", "<h3 hidden>1. 項目</h3><p>本文</p>"],
+  ["本文を中点だけにした (#484)", "<h3>1. 項目</h3><p>・</p>"],
+  ["本文を &middot; だけにした (#484)", "<h3>1. 項目</h3><p>&middot;</p>"],
+  [
+    "本文を区切り記号の数値参照だけにした (#484)",
+    "<h3>1. 項目</h3><p>&#x30FB;&#183;</p>",
+  ],
+  [
+    "本文をセミコロンなしの区切り記号参照だけにした (#484)",
+    "<h3>1. 項目</h3><p>&middot &amp</p>",
+  ],
   ["template に入れた", `<template>${policyItem(1)}</template>`],
   [
     "本文を noscript に入れた (#444)",
