@@ -294,7 +294,10 @@ export function findLinks(html) {
   const skipTargets = [];
   // 自身も祖先も hidden でないスキップリンクだけが必須リンクの候補になる
   // (#278, #294)。
-  const usableSkipTargets = [];
+  const skipCandidates = [];
+  // target 属性を持つ最初の <base> の値。リンク自身に target がなければこれを
+  // 使う (HTML Standard, get an element's target) (#489)。
+  let baseTarget;
   const hidden = trackSubtree("hidden");
   // inert の部分木はフォーカスも操作もできない (HTML Standard, inert) (#317)。
   const inertAttr = trackSubtree("inert");
@@ -609,6 +612,10 @@ export function findLinks(html) {
       }
     }
     if (tag !== "a" && tag !== "area" && tag !== "base") continue;
+    // href のない base も target の既定値になる。noscript の中は働かない (#489)。
+    if (tag === "base" && !inert && noscriptDepth === 0) {
+      baseTarget ??= attrs.get("target");
+    }
     const href = attrs.get("href");
     if (href === undefined) continue;
     if (tag === "base") {
@@ -643,12 +650,15 @@ export function findLinks(html) {
       skipTargets.push(href);
       // download 付きは本文へ移動せず保存するので、必須の導線に数えない (#468)。
       // target=_blank は別タブで開くので、表示中の文書の本文へは移動しない (#482)。
-      const opensNewTab = attrs.get("target")?.toLowerCase() === "_blank";
-      if (!unusable && !attrs.has("download") && !opensNewTab) {
-        usableSkipTargets.push(href);
+      if (!unusable && !attrs.has("download")) {
+        skipCandidates.push({ href, target: attrs.get("target") });
       }
     }
   }
+  // base はリンクより後ろにあっても効くので、走査し終えてから判定する (#489)。
+  const usableSkipTargets = skipCandidates
+    .filter(({ target }) => (target ?? baseTarget)?.toLowerCase() !== "_blank")
+    .map(({ href }) => href);
   return {
     base,
     links,
