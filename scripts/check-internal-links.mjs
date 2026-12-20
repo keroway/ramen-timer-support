@@ -431,7 +431,8 @@ export function findLinks(html) {
         // 番号だけで項目名のない見出しは項目に数えない (#473)。
         const [, number, name] =
           /^\s*(\d+)\.(.*)$/s.exec(decodeCharRefs(itemHeading)) ?? [];
-        item = name?.trim() ? number : undefined;
+        // 項目名がゼロ幅スペースだけでも空とする (#495)。
+        item = name !== undefined && hasVisibleText(name) ? number : undefined;
         itemHeading = undefined;
       }
       if (section && end === "section") {
