@@ -108,6 +108,8 @@ const VOID_TAGS = new Set(
 
 // HTML Standard の整数の解析規則で負になる値 ("-0" は 0)。
 const NEGATIVE_INTEGER = /^[\t\n\f\r ]*-0*[1-9]/;
+// 最上位の文書では _parent と _top も現在の閲覧先を指す (HTML Standard, choose a navigable)。
+const SAME_DOCUMENT_TARGETS = new Set(["", "_self", "_parent", "_top"]);
 
 // media の全クエリが印刷向けか not all なら、画面にはスタイルが適用されない
 // (#293, #300)。
@@ -685,8 +687,12 @@ export function findLinks(html) {
     }
   }
   // base はリンクより後ろにあっても効くので、走査し終えてから判定する (#489)。
+  // 同じ文書にとどまるのは未指定・空・_self・_parent・_top だけ。_blank や名前付きの
+  // target は別の閲覧先へ開くので、本文へ移動する導線に数えない (#482, #489, #496)。
   const usableSkipTargets = skipCandidates
-    .filter(({ target }) => (target ?? baseTarget)?.toLowerCase() !== "_blank")
+    .filter(({ target }) =>
+      SAME_DOCUMENT_TARGETS.has((target ?? baseTarget ?? "").toLowerCase())
+    )
     .map(({ href }) => href);
   return {
     base,
