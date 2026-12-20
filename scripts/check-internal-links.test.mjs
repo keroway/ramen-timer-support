@@ -682,6 +682,35 @@ test("コメント・script・属性値の中のリンクは拾わない", () =>
   assert.deepEqual(findLinks(html).links, ["/ok"]);
 });
 
+// SVG の中の自己終了要素には終了タグがないので、hidden・inert の追跡を後続に
+// 残さない。終了タグを分けた形と同じ結果になる (#494)。
+for (const attr of ["hidden", "inert"]) {
+  const body = `<main id=m><h1>見出し</h1><a href=/privacy/>方針</a></main>`;
+  for (const [name, svg] of [
+    ["自己終了", `<svg><path ${attr} /></svg>`],
+    ["終了タグ付き", `<svg><path ${attr}></path></svg>`],
+    ["svg 自身が自己終了", `<svg ${attr} />`],
+    ["math の自己終了", `<math><mspace ${attr} /></math>`],
+  ]) {
+    test(`${name}の ${attr} 要素の後にある見出しとリンクと id を数える (#494)`, () => {
+      const found = findLinks(`${svg}${body}`);
+      assert.equal(found.mainH1, true);
+      assert.deepEqual([...found.mainIds], ["m"]);
+      assert.deepEqual(found.usableLinks, ["/privacy/"]);
+    });
+  }
+
+  test(`通常の親要素の ${attr} は自己終了の書き方でも後続を除外する (#494)`, () => {
+    const found = findLinks(`<div ${attr}>${body}</div>`);
+    // 見出しの検査は inert を見ず、hidden だけを除外する。
+    if (attr === "hidden") assert.equal(found.mainH1, false);
+    assert.deepEqual([...found.mainIds], []);
+    assert.deepEqual(found.usableLinks, []);
+    const slash = findLinks(`<div ${attr} />${body}`);
+    assert.deepEqual(slash.usableLinks, []);
+  });
+}
+
 test("相対リンクは base href を基準に解決する", (t) => {
   const { broken } = check(t, {
     "index.html": `<base href="/missing/">${links("privacy")}`,
