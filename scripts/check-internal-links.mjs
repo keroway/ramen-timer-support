@@ -61,6 +61,7 @@
 // トップとプライバシーポリシーの <main> に、表示される空でない h1 があることも
 // 検証する (#478)。
 // open のない <dialog> の中身は、表示や操作を求める判定に数えない (#483)。
+// popover 属性を持つ要素の中身も同じく数えない (#490)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -458,7 +459,11 @@ export function findLinks(html) {
     if (tag === "template") templateDepth += 1;
     const attrs = parseAttrs(groups.attrs);
     // open のない <dialog> は中身ごと表示されないので、hidden と同じに扱う (#483)。
-    if (tag === "dialog" && !attrs.has("open")) attrs.set("hidden", "");
+    // popover 属性を持つ要素は、値にも dialog の open にもよらず初期状態で閉じて
+    // いる (HTML Standard, popover attribute) (#490)。
+    if ((tag === "dialog" && !attrs.has("open")) || attrs.has("popover")) {
+      attrs.set("hidden", "");
+    }
     // 表示テキストの判定に使う content は未復号で持ち、hasVisibleText で 1 回だけ
     // 復号する (#476)。
     const rawContent = () =>

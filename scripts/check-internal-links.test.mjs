@@ -2924,8 +2924,26 @@ for (const [name, wrap, shown] of [
     true,
   ],
   ["閉じた dialog の後なら数える", (s) => `<dialog></dialog>${s}`, true],
+  // popover は初期状態で閉じている (#490)。
+  ["popover の中だけだと数えない", (s) => `<div popover>${s}</div>`, false],
+  [
+    "popover=auto の中だけだと数えない",
+    (s) => `<div popover="auto">${s}</div>`,
+    false,
+  ],
+  [
+    "popover=manual の中だけだと数えない",
+    (s) => `<div popover="manual">${s}</div>`,
+    false,
+  ],
+  [
+    "open 付きでも popover の dialog の中だと数えない",
+    (s) => `<dialog open popover>${s}</dialog>`,
+    false,
+  ],
+  ["popover の後なら数える", (s) => `<div popover></div>${s}`, true],
 ]) {
-  test(`必須要素は${name} (#483)`, () => {
+  test(`必須要素は${name} (#483, #490)`, () => {
     const found = findLinks(
       `<main id="main">${wrap(
         '<h1>Title</h1><p>Body</p><a href="/privacy/">Privacy</a><a href="mailto:app@keroway.com">Mail</a><a class="skip-link" href="#main">Skip</a>'
