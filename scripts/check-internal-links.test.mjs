@@ -279,6 +279,44 @@ for (const [name, rest, ok] of [
 const targetSkip = (target) =>
   `<a href="#main" class="skip-link" target="${target}">x</a>`;
 
+const blankBase = '<base target="_blank">';
+
+for (const [name, page, ok] of [
+  ["指定なしのリンクは失敗する", `${blankBase}${skip("#main")}`, false],
+  ["後ろに置いても失敗する", `${skip("#main")}${blankBase}`, false],
+  ["明示した _self は通る", `${blankBase}${targetSkip("_self")}`, true],
+  [
+    "最初の target 付き base を使う",
+    `<base href="/">${blankBase}<base target="_self">${skip("#main")}`,
+    false,
+  ],
+  [
+    "2 つ目の base の _blank は使わない",
+    `<base target="_self">${blankBase}${skip("#main")}`,
+    true,
+  ],
+  [
+    "template の中は使わない",
+    `<template>${blankBase}</template>${skip("#main")}`,
+    true,
+  ],
+  [
+    "noscript の中は使わない",
+    `<noscript>${blankBase}</noscript>${skip("#main")}`,
+    true,
+  ],
+]) {
+  test(`base target のスキップリンク: ${name} (#489)`, (t) => {
+    assert.deepEqual(
+      check(t, { "index.html": `${page}<main id="main"></main>` }, skipRequired)
+        .broken,
+      ok
+        ? []
+        : [{ source: "index.html", expected: "<main> へのスキップリンク" }]
+    );
+  });
+}
+
 for (const [name, page, ok] of [
   ["_blank だけでは失敗する", targetSkip("_blank"), false],
   ["_BLANK だけでは失敗する", targetSkip("_BLANK"), false],
