@@ -326,8 +326,25 @@ for (const [name, page, ok] of [
     true,
   ],
   ["_self なら通る", targetSkip("_self"), true],
+  ["名前付き target だけでは失敗する", targetSkip("help"), false],
+  [
+    "名前付き base target を継承すると失敗する",
+    `<base target="help">${skip("#main")}`,
+    false,
+  ],
+  [
+    "base の後ろに置いた名前付き target でも失敗する",
+    `${skip("#main")}<base target="help">`,
+    false,
+  ],
+  [
+    "リンク自身の _self が名前付き base target に優先する",
+    `<base target="help">${targetSkip("_self")}`,
+    true,
+  ],
+  ["空の target は現在の文書に開く", targetSkip(""), true],
 ]) {
-  test(`target のスキップリンク: ${name} (#482)`, (t) => {
+  test(`target のスキップリンク: ${name} (#482, #496)`, (t) => {
     assert.deepEqual(
       check(t, { "index.html": `${page}<main id="main"></main>` }, skipRequired)
         .broken,
