@@ -206,8 +206,8 @@ function trackSubtree(name) {
   let depth = 0;
   return {
     inside: () => depth > 0,
-    open(tag, attrs) {
-      if (VOID_TAGS.has(tag)) return;
+    open(tag, attrs, selfClosing) {
+      if (VOID_TAGS.has(tag) || selfClosing) return;
       if (depth > 0) {
         if (tag === openTag) depth += 1;
         // template の終了タグは呼び出し側が消費するので、追跡を始めない。
@@ -218,6 +218,25 @@ function trackSubtree(name) {
     },
     close(end) {
       if (depth > 0 && end === openTag) depth -= 1;
+    },
+  };
+}
+
+// SVG / MathML の中の `/>` は自己終了で、終了タグを持たない。HTML の要素の `/>`
+// は無視されて開始タグのままなので、外来要素の中だけで自己終了を認める (#494)。
+function trackForeign() {
+  let depth = 0;
+  return {
+    // 開始タグの要素が、終了タグなしで閉じる外来要素か。
+    selfClosing(tag, rawAttrs) {
+      const foreign = depth > 0 || tag === "svg" || tag === "math";
+      return foreign && /\/\s*$/.test(rawAttrs);
+    },
+    open(tag, selfClosing) {
+      if ((tag === "svg" || tag === "math") && !selfClosing) depth += 1;
+    },
+    close(end) {
+      if ((end === "svg" || end === "math") && depth > 0) depth -= 1;
     },
   };
 }
@@ -299,6 +318,7 @@ export function findLinks(html) {
   // target 属性を持つ最初の <base> の値。リンク自身に target がなければこれを
   // 使う (HTML Standard, get an element's target) (#489)。
   let baseTarget;
+  const foreign = trackForeign();
   const hidden = trackSubtree("hidden");
   // inert の部分木はフォーカスも操作もできない (HTML Standard, inert) (#317)。
   const inertAttr = trackSubtree("inert");
@@ -413,6 +433,7 @@ export function findLinks(html) {
     const end = groups.end?.toLowerCase();
     if (end === "template" && templateDepth > 0) templateDepth -= 1;
     else if (templateDepth === 0) {
+      foreign.close(end);
       hidden.close(end);
       inertAttr.close(end);
       details.close(end);
@@ -474,8 +495,10 @@ export function findLinks(html) {
     let inClosedDetails = false;
     // template の中身は文書に現れないので、属性の追跡にも数えない。
     if (!inert) {
-      hidden.open(tag, attrs);
-      inertAttr.open(tag, attrs);
+      const foreignSelfClosing = foreign.selfClosing(tag, groups.attrs);
+      foreign.open(tag, foreignSelfClosing);
+      hidden.open(tag, attrs, foreignSelfClosing);
+      inertAttr.open(tag, attrs, foreignSelfClosing);
       inClosedDetails = details.hides();
       details.open(tag, attrs, /\/\s*$/.test(groups.attrs));
     }
