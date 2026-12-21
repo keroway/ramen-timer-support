@@ -112,12 +112,34 @@ test("重複ヘッダー・不正な max-age・引用文字列内の immutable �
 });
 
 test("限定パスのセキュリティヘッダーは /* の代わりにならない (#402)", () => {
+  // /* と /_astro/* の欠落 6 件 + 限定パスでの再設定 2 件 (#501)。
   assert.equal(
     checkHeaders(
       "/private/*\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n"
     ).length,
-    6
+    8
   );
+});
+
+test("ヘッダー解除行と /* 以外での保護ヘッダー再設定を拒否する (#501)", () => {
+  const cases = [
+    [
+      "/privacy/*\n  ! Content-Security-Policy\n  ! X-Frame-Options\n  ! Strict-Transport-Security\n",
+      3,
+    ],
+    ["/*\n  ! Content-Security-Policy\n", 1],
+    ["/privacy/*\n  X-Frame-Options: SAMEORIGIN\n", 1],
+    ["/_astro/*\n  ! Cache-Control\n", 1],
+    // Cloudflare はインデントを見ないので、行頭の解除行も有効。
+    ["/privacy/*\n! x-content-type-options\n", 1],
+    // インデントされたパス行も新しいブロックになる。
+    ["  /privacy/*\n  Referrer-Policy: unsafe-url\n", 1],
+    ["https://example.com/*\n  Permissions-Policy: camera=*\n", 1],
+  ];
+  for (const [appended, count] of cases) {
+    const violations = checkHeaders(`${headersText()}\n${appended}`);
+    assert.equal(violations.length, count, `${appended}: ${violations}`);
+  }
 });
 
 test("dist/_headers のセキュリティヘッダー欠落は失敗する (#402)", (t) => {
