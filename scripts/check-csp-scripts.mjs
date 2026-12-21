@@ -42,45 +42,67 @@ export function readSiteOrigin() {
   return new URL(match[1]).origin;
 }
 
+// Cloudflare の parser はインデントに関係なく、trim 後が "/" か "scheme://" で始まる行を
+// パス行として扱う (#501)。
+const PATH_LINE = /^(\/|[^\s]+:\/\/)/;
+
 // public/_headers の、全ページに適用される /* ブロックの Content-Security-Policy 行を
-// 取り出す (#219, #229)。無ければ null。インデント無しの行が適用パス、インデント付きの
-// 行がそのパスのヘッダー。限定パス (/private/* 等) の CSP は全ページを保護しないので
-// 対象外。Cloudflare Pages は複数ブロックのヘッダーを併用するため、限定パス側の CSP は
-// 全体ポリシーを緩められず、検証すべきは /* の CSP のみ。/* 内に複数あれば最初の行。
+// 取り出す (#219, #229)。無ければ null。限定パス (/private/* 等) の CSP は全ページを
+// 保護しないので対象外。限定パス側の解除行 (! 名前) や再設定は /* のポリシーを
+// 壊せるので、checkHeaders が違反にする (#501)。/* 内に複数あれば最初の行。
 export function extractCsp(headersText) {
   let path = null;
-  for (const line of headersText.split(/\r?\n/)) {
-    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
-    if (!/^\s/.test(line)) {
-      path = line.trim();
+  for (const raw of headersText.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    if (PATH_LINE.test(line)) {
+      path = line;
       continue;
     }
     if (path !== "/*") continue;
-    const m = /^\s*content-security-policy\s*:\s*(.*)$/i.exec(line);
+    const m = /^content-security-policy\s*:\s*(.*)$/i.exec(line);
     if (m) return m[1].trim();
   }
   return null;
 }
 
-// _headers をパスごとのヘッダー表 (名前は小文字、同名は最初の行) に分解する (#402)。
+// _headers をパスごとのヘッダー表 (名前は小文字、値は出現順) に分解する (#402)。
+// 解除行 (! 名前) はパスと名前の組で unsets に集める (#501)。
 function parseHeaderBlocks(headersText) {
   const blocks = new Map();
-  let current = null;
-  for (const line of headersText.split(/\r?\n/)) {
-    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
-    if (!/^\s/.test(line)) {
-      const path = line.trim();
-      current = blocks.get(path) ?? new Map();
-      blocks.set(path, current);
+  const unsets = [];
+  let path = null;
+  for (const raw of headersText.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    if (PATH_LINE.test(line)) {
+      path = line;
+      if (!blocks.has(path)) blocks.set(path, new Map());
       continue;
     }
-    const m = /^\s*([^:\s]+)\s*:\s*(.*)$/.exec(line);
-    if (!m || !current) continue;
+    if (path === null) continue;
+    if (line.startsWith("!") && !line.includes(":")) {
+      unsets.push([path, line.slice(1).trim().toLowerCase()]);
+      continue;
+    }
+    const m = /^([^:\s]+)\s*:\s*(.*)$/.exec(line);
+    if (!m) continue;
     const name = m[1].toLowerCase();
+    const current = blocks.get(path);
     current.set(name, [...(current.get(name) ?? []), m[2].trim()]);
   }
-  return blocks;
+  return { blocks, unsets };
 }
+
+// /* で配る保護ヘッダー。どのパスでも解除を許さず、/* 以外での再設定も許さない (#501)。
+const PROTECTED_HEADERS = [
+  "Content-Security-Policy",
+  "X-Frame-Options",
+  "X-Content-Type-Options",
+  "Referrer-Policy",
+  "Permissions-Policy",
+  "Strict-Transport-Security",
+];
 
 // Cache-Control / HSTS の値をカンマ区切りのディレクティブに分解する。引用文字列内の
 // カンマは区切りにしない (extension="x, immutable" を immutable と誤認しない)。
@@ -111,8 +133,24 @@ function maxAgeOf(value, sep = ",") {
 
 // CSP 以外のセキュリティヘッダーとキャッシュ設定の欠落・緩和を検出する (#402)。
 export function checkHeaders(headersText) {
-  const blocks = parseHeaderBlocks(headersText);
+  const { blocks, unsets } = parseHeaderBlocks(headersText);
   const violations = [];
+  for (const name of PROTECTED_HEADERS) {
+    const key = name.toLowerCase();
+    for (const [path, unset] of unsets) {
+      if (unset === key) violations.push(`${path} で ${name} を解除しています`);
+    }
+    for (const [path, headers] of blocks) {
+      if (path !== "/*" && headers.has(key))
+        violations.push(`${path} で ${name} を再設定しています`);
+    }
+  }
+  if (
+    unsets.some(
+      ([path, name]) => path === "/_astro/*" && name === "cache-control"
+    )
+  )
+    violations.push("/_astro/* で Cache-Control を解除しています");
   // Cloudflare Pages は同名ヘッダーの重複値をカンマで結合するため、重複は検査対象の
   // ヘッダーを壊しうる。重複したら値を採用せず違反として報告する。
   const get = (path, name) => {
