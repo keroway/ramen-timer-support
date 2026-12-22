@@ -77,7 +77,7 @@ docs/cloudflare-workers-setup.md # デプロイ・切り戻しの手順
 
 ## プライバシーポリシーを改訂する場合
 
-`src/pages/privacy.astro` は日英併記の1ページ構成で、日本語セクション・English セクションの見出しが1〜7で対応しています。改訂時は**両言語 + 冒頭の `lastUpdated` 定数**を必ず同時に更新してください。
+`src/pages/privacy.astro` は日英併記の1ページ構成で、日本語セクション・English セクションの見出しが1〜7で対応しています。改訂時は**両言語 + 冒頭の `lastUpdated` 定数**を必ず同時に更新してください。あわせて `scripts/check-privacy-date.mjs` の固定値 `PINNED` も更新します（値は `pnpm run build && pnpm run a11y` の失敗メッセージに表示されます）。
 
 ## コミット規約
 

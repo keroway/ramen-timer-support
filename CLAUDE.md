@@ -47,7 +47,7 @@ docs/cloudflare-workers-setup.md # デプロイ・切り戻しの手順
 - `public/_headers` の CSP は `script-src 'self'`（インラインスクリプト・外部 CDN 不可）。クライアント側 JS を追加する場合は `_headers` の見直しが必要
 - フォーマットは対象ファイルで分担する: Biome（`files.includes` は `*.{ts,js,mjs,json}` のみ）+ Prettier + `prettier-plugin-astro`（`*.astro` / `*.css`）。`.astro` の正しさ自体は `astro check` が担保する
 - `tsconfig.json` は `astro/tsconfigs/strict` を継承する。`src/env.d.ts` は不要（tsconfig の `include` に `.astro/types.d.ts` が入っていれば Astro 5 以降は自動生成される）
-- `src/pages/privacy.astro` は日英併記の1ページ構成（`<section lang="ja">` / `<section lang="en">` で分離し、見出しが1〜7で対応）。改訂時は**両言語 + 冒頭の `lastUpdated` 定数**を必ず更新する
+- `src/pages/privacy.astro` は日英併記の1ページ構成（`<section lang="ja">` / `<section lang="en">` で分離し、見出しが1〜7で対応）。改訂時は**両言語 + 冒頭の `lastUpdated` 定数**を必ず更新し、`scripts/check-privacy-date.mjs` の固定値 `PINNED` も合わせる（本文だけの変更は `pnpm run a11y` が失敗する）
 - `astro.config.mjs` の `site` は canonical URL・OGP `og:url`・sitemap 生成の共通ソース。ドメイン変更時はここを変更する
 - 依存パッケージは全て完全固定バージョン（`^` なし）。[Renovate](.github/renovate.json5) が更新提案を出すが、適用は意図的に行う（Dependabot からは移行済みで `.github/dependabot.yml` は無い）。`typescript` の major は `@astrojs/check` の peerDependencies 制約により `enabled: false` で止めてある（#30）
 
