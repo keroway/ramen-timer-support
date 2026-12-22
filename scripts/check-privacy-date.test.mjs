@@ -39,6 +39,22 @@ test("改行位置とインデントだけの変更は通る", () => {
   assert.equal(checkPrivacyDate(html, pinned), null);
 });
 
+test("コメント内の section タグは入れ子とみなさない", () => {
+  const html = page({
+    en: "<!-- <section> </section> --><h3>1. Information</h3><p>We collect <strong>no data</strong>.</p>",
+  });
+  assert.equal(checkPrivacyDate(html, pinned), null);
+});
+
+test("文字参照の書き方だけの変更は通る", () => {
+  const html = page({
+    en: "<h3>1.&#32;Information</h3><p>We&#x20;collect <strong>no&nbsp;data</strong>.</p>",
+  });
+  assert.equal(checkPrivacyDate(html, pinned), null);
+  const amp = readPolicy(page({ en: "<p>A &amp; B</p>" }));
+  assert.equal(readPolicy(page({ en: "<p>A &#38; B</p>" })).hash, amp.hash);
+});
+
 test("言語セクションの欠落と入れ子は失敗する", () => {
   assert.throws(() => readPolicy('<section lang="ja"></section>'), /lang="en"/);
   const nested = page({ ja: "<section><p>a</p></section><p>b</p>" });

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 export const PINNED = {
   lastUpdated: "2026-06-07",
-  hash: "8d5cc373337cfd54a404357908e934de172444d8246b844b0037474a9696b9ab",
+  hash: "056b69b5bb0b3256657e4e483525262896adb12671d7c053df806833df2b5d46",
 };
 
 const PAGE = fileURLToPath(
@@ -24,6 +24,26 @@ const BLOCK_TAG = /<\/?(?:br|div|h[1-6]|li|ol|p|section|ul)\b[^>]*>/gi;
 const CJK = "[\\u3000-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef]";
 const CJK_SPACE = new RegExp(`(?<=${CJK}) | (?=${CJK})`, "g");
 
+const NAMED_REFS = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+// 同じ表示になる書き方の違いでは失敗させないよう、文字参照を復号する。
+function decodeRefs(text) {
+  return text.replace(
+    /&(?:#[xX]([\da-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos|nbsp));/g,
+    (_, hex, dec, name) =>
+      name
+        ? NAMED_REFS[name]
+        : String.fromCodePoint(Number.parseInt(hex ?? dec, hex ? 16 : 10))
+  );
+}
+
 function sectionText(html, lang) {
   const match = new RegExp(
     `<section\\b[^>]*\\slang="${lang}"[^>]*>([\\s\\S]*?)</section>`
@@ -33,16 +53,16 @@ function sectionText(html, lang) {
   if (/<section\b/i.test(match[1])) {
     throw new Error(`<section lang="${lang}"> の入れ子には対応していません`);
   }
-  return match[1]
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(BLOCK_TAG, " ")
-    .replace(/<[^>]*>/g, "")
+  // タグを除いてから復号する (先に復号すると "&lt;" がタグに見える)。
+  return decodeRefs(match[1].replace(BLOCK_TAG, " ").replace(/<[^>]*>/g, ""))
     .replace(/[\t\n\f\r ]+/g, " ")
     .replace(CJK_SPACE, "")
     .trim();
 }
 
-export function readPolicy(html) {
+export function readPolicy(source) {
+  // コメント内のタグを本物と数えないよう、最初に除く。
+  const html = source.replace(/<!--[\s\S]*?-->/g, "");
   const lastUpdated = /<time\b[^>]*\sdatetime="([^"]*)"/.exec(html)?.[1];
   const text = ["ja", "en"].map((lang) => sectionText(html, lang)).join("\n");
   return {
