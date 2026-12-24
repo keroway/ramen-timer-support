@@ -93,6 +93,13 @@ const checkWorkflow = (file, workflow) => {
   for (const expected of expectedLines[file]) {
     assert.ok(lines.includes(expected), `${file}: ${expected}`);
   }
+  if (file !== "ci.yml") return;
+  // env は別ステップに効かないので、番号の渡し元は配信コマンドと同じステップに限る。
+  const uploadStep = workflow
+    .split(/\n(?= {6}- )/)
+    .map((step) => step.split("\n").map((line) => line.trim()))
+    .find((step) => step.includes(previewRun));
+  assert.ok(uploadStep.includes(previewNumber), `${file}: ${previewNumber}`);
 };
 
 for (const file of Object.keys(expectedLines)) {
@@ -100,6 +107,29 @@ for (const file of Object.keys(expectedLines)) {
     checkWorkflow(file, readWorkflow(file));
   });
 }
+
+test("ci.yml の番号の渡し元を別ステップへ移すと失敗する (#512)", () => {
+  const workflow = readWorkflow("ci.yml");
+  const numberLine = `          ${previewNumber}\n`;
+  const mutated = workflow
+    .replace(numberLine, "")
+    .replace(
+      "      - run: pnpm run build\n      - name: Upload preview version\n",
+      (steps) =>
+        steps.replace(
+          "      - name:",
+          () => `        env:\n${numberLine}      - name:`
+        )
+    );
+  assert.equal(mutated.split(previewNumber).length, 2, "移動先がない");
+  assert.ok(
+    mutated.indexOf(previewNumber) < mutated.indexOf("Upload preview version"),
+    "改変が適用されていない"
+  );
+  assert.throws(() => checkWorkflow("ci.yml", mutated), {
+    name: "AssertionError",
+  });
+});
 
 for (const [label, file, from, to] of [
   ["別名の値の変更", "ci.yml", previewRun, previewRun.replace("pr-", "rc-")],
