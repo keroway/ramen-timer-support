@@ -12,7 +12,8 @@ node_modules/
 .astro/
 .pnpm-store/
 
-# Wrangler local state
+# Cloudflare CLI (cf / wrangler) local state and build output
+.cloudflare/
 .wrangler/
 
 # Cloudflare Pages build cache

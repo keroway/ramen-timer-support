@@ -1,5 +1,6 @@
 dist
 node_modules
 .astro
+.cloudflare
 .wrangler
 package-lock.json
