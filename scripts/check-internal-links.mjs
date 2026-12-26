@@ -578,7 +578,8 @@ export function findLinks(html) {
     if (!inert) {
       if (tag === "head") inHead = true;
       if (tag === "body") inHead = false;
-      if (tag === "noscript") noscriptDepth += 1;
+      // noscript の中身はテキストなので入れ子にならず、最初の終了タグで閉じる (#522)。
+      if (tag === "noscript") noscriptDepth = 1;
     }
     if (
       !inert &&
@@ -650,8 +651,8 @@ export function findLinks(html) {
     const href = attrs.get("href");
     if (href === undefined) continue;
     if (tag === "base") {
-      // template の中の base は文書の base URL にならない。
-      if (!inert) base ??= href;
+      // template・noscript の中の base は文書の base URL にならない (#522)。
+      if (!inert && noscriptDepth === 0) base ??= href;
       continue;
     }
     links.push(href);
