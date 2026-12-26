@@ -578,7 +578,8 @@ export function findLinks(html) {
     if (!inert) {
       if (tag === "head") inHead = true;
       if (tag === "body") inHead = false;
-      if (tag === "noscript") noscriptDepth += 1;
+      // noscript の中身はテキストなので入れ子にならず、最初の終了タグで閉じる (#522)。
+      if (tag === "noscript") noscriptDepth = 1;
     }
     if (
       !inert &&

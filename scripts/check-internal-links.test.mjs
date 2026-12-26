@@ -563,6 +563,10 @@ test("noscript 内の base href は基準 URL にしない (#522)", () => {
     "/privacy/"
   );
   assert.equal(findLinks(inNoscript).base, undefined);
+  assert.equal(
+    findLinks('<noscript><noscript></noscript><base href="/privacy/">').base,
+    "/privacy/"
+  );
 });
 
 const skipLink = '<a href="#main" class="skip-link">x</a>';
