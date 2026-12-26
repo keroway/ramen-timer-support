@@ -912,6 +912,51 @@ for (const axis of ["width", "height"]) {
   });
 }
 
+// 1x1 の a.png と 2x2 の b.png を順に指定する (#523)。
+const twoOgImages = (between, secondWidth) => ({
+  "index.html": `${og(`${ORIGIN}/a.png`)}${ogSize("width", 1)}${ogSize("height", 1)}${between}${og(`${ORIGIN}/b.png`)}${ogSize("width", secondWidth)}${ogSize("height", 2)}`,
+  "a.png": PNG,
+  "b.png": interlaced("01", 7),
+});
+
+test("複数の og:image は後続の width と height をそれぞれ照合する (#523)", (t) => {
+  assert.deepEqual(check(t, twoOgImages("", 2)), { count: 1, broken: [] });
+});
+
+test("2 枚目の og:image の width だけが違えば 2 枚目だけが失敗する (#523)", (t) => {
+  const { broken } = check(t, twoOgImages("", 1));
+  assert.deepEqual(broken, [
+    {
+      source: "index.html",
+      ogImage: `${ORIGIN}/b.png`,
+      expected: 'og:image:width="2" (b.png の実寸。指定値は "1")',
+    },
+  ]);
+});
+
+test("noscript 内の og:image は外の width と height の対応先にしない (#523)", (t) => {
+  const { broken } = check(t, {
+    "index.html": `${og(`${ORIGIN}/a.png`)}<noscript>${og(`${ORIGIN}/b.png`)}</noscript>${ogSize("width", 1)}`,
+    "a.png": PNG,
+    "b.png": interlaced("01", 7),
+  });
+  assert.deepEqual(broken, []);
+});
+
+test("og:image より前の width は最初の画像と照合する (#523)", (t) => {
+  const { broken } = check(t, {
+    "index.html": `${ogSize("width", 2)}${og(`${ORIGIN}/a.png`)}`,
+    "a.png": PNG,
+  });
+  assert.deepEqual(broken, [
+    {
+      source: "index.html",
+      ogImage: `${ORIGIN}/a.png`,
+      expected: 'og:image:width="1" (a.png の実寸。指定値は "2")',
+    },
+  ]);
+});
+
 test("og:image が欠落していれば参照元と欠落画像を報告する", (t) => {
   const ogImage = `${ORIGIN}/og-image.png`;
   const { broken } = check(t, { "index.html": og(ogImage) });

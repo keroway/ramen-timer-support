@@ -330,6 +330,10 @@ export function findLinks(html) {
   const ogImages = [];
   let hasOgImage = false;
   const ogSizes = [];
+  // 直前の og:image の添字。width / height はその画像の指定になる (#523)。
+  // スクリプト有効時に働くのは noscript の外の画像だけなので分けて持つ。
+  let lastOgImage = -1;
+  let liveOgImage = -1;
   let noindex = false;
   let anyNoindex = false;
   // viewport の meta タグの content (#387)。
@@ -552,11 +556,25 @@ export function findLinks(html) {
       ogImages.push(attrs.get("content") ?? "");
       // スクリプト有効時、noscript 内の meta と canonical は働かないので、必須の
       // 判定に数えない (#469)。
-      if (!inert && noscriptDepth === 0) hasOgImage = true;
+      if (!inert) {
+        lastOgImage = ogImages.length - 1;
+        if (noscriptDepth === 0) {
+          hasOgImage = true;
+          liveOgImage = lastOgImage;
+        }
+      }
     }
     if (!inert && tag === "meta") {
       const axis = /^og:image:(width|height)$/.exec(attrs.get("property"))?.[1];
-      if (axis) ogSizes.push({ axis, value: attrs.get("content") ?? "" });
+      if (axis) {
+        const preceding = noscriptDepth === 0 ? liveOgImage : lastOgImage;
+        ogSizes.push({
+          axis,
+          value: attrs.get("content") ?? "",
+          // og:image より前の指定は最初の画像のものとして扱う。
+          image: Math.max(preceding, 0),
+        });
+      }
     }
     if (
       !inert &&
@@ -1498,7 +1516,7 @@ export function checkInternalLinks(
         expected: '空でない name="description" の meta タグ',
       });
     }
-    for (const ogImage of ogImages) {
+    for (const [image, ogImage] of ogImages.entries()) {
       const expected =
         nonHttpImageUrl(displayUrl, ogImage) ??
         missingFile(distDir, siteOrigin, displayUrl, ogImage) ??
@@ -1512,7 +1530,7 @@ export function checkInternalLinks(
         siteOrigin,
         displayUrl,
         ogImage,
-        ogSizes
+        ogSizes.filter((size) => size.image === image)
       )) {
         broken.push({ source, ogImage, expected: size });
       }
