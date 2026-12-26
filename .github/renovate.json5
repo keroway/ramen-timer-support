@@ -12,6 +12,19 @@
   // PR自体を作らない。揃っていないと、PRは即作られるがCIのfrozen-lockfile installだけ
   // 数日間失敗し続ける（keroway/reflectorbit-lp #204 で実際に発生）。
   minimumReleaseAge: "3 days",
+  // npx で直接指定している CLI は package.json の依存に無いため、npm manager では検出されない（#518）。
+  customManagers: [
+    {
+      customType: "regex",
+      managerFilePatterns: [
+        "/^package\\.json$/",
+        "/^docs/icon-generation\\.md$/",
+      ],
+      matchStrings: ["\\ssharp-cli@(?<currentValue>\\d+\\.\\d+\\.\\d+)\\s"],
+      depNameTemplate: "sharp-cli",
+      datasourceTemplate: "npm",
+    },
+  ],
   packageRules: [
     {
       description: "npm: マイナー / パッチはまとめて 1 PR にしてノイズを抑える（major は個別 PR）",
