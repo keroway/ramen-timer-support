@@ -20,8 +20,6 @@ npx --yes sharp-cli@5.2.0 resize 180 180 \
   --output public/apple-touch-icon.png
 ```
 
-`sharp-cli` が利用できない場合は、同様に `npx resvg-cli` 等で 180x180 へ変換する。
-
 ## 検証
 
 生成後は必ず以下を実行する。
