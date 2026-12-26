@@ -556,6 +556,15 @@ for (const [name, head, attrs, ok] of [
   });
 }
 
+test("noscript 内の base href は基準 URL にしない (#522)", () => {
+  const inNoscript = '<noscript><base href="/"></noscript>';
+  assert.equal(
+    findLinks(`${inNoscript}<base href="/privacy/">`).base,
+    "/privacy/"
+  );
+  assert.equal(findLinks(inNoscript).base, undefined);
+});
+
 const skipLink = '<a href="#main" class="skip-link">x</a>';
 for (const [name, body, ok] of [
   [

@@ -650,8 +650,8 @@ export function findLinks(html) {
     const href = attrs.get("href");
     if (href === undefined) continue;
     if (tag === "base") {
-      // template の中の base は文書の base URL にならない。
-      if (!inert) base ??= href;
+      // template・noscript の中の base は文書の base URL にならない (#522)。
+      if (!inert && noscriptDepth === 0) base ??= href;
       continue;
     }
     links.push(href);
