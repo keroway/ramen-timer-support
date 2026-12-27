@@ -48,7 +48,7 @@ Pages プロジェクトは、Workers での運用が安定するまで削除し
 
 - `README.md`: 技術スタック表の「ホスティング」を Cloudflare Pages にする。コマンド表の `check:csp:test` から `cloudflare.config.ts` の検査の説明を消す。「CI / デプロイ」のプレビューの項目を削除し、`main` への push の公開先を Cloudflare Pages にする
 - `CLAUDE.md`: 「CI / デプロイ」の `main` push の説明を Cloudflare Pages にする
-- このファイル: 冒頭の説明と表、「Secrets と権限」を Pages 向けに直し、この「切り戻し」節を削除する
+- このファイル: 冒頭の説明と表、「Secrets と権限」を Pages 向けに直し、この「切り戻し」節と「Workers 内でのロールバック」節を削除する（`cf workers deployments create` は Worker が対象で、Pages の公開内容は戻らない）。「ローカル確認」節末尾の「Workers Static Assets がレスポンスヘッダーとして適用する」は配信元を Cloudflare Pages に直す
 
 ## Workers 内でのロールバック
 
