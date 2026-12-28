@@ -39,3 +39,7 @@ allow_codex_triage: true
 #     deferred（着手時期が来ていない後続マイルストーン）。
 # キーごと省略してよい（その場合は canonical 6 件のみ）。
 extra_exclusion_labels: []
+
+# main の CI 失敗は .github/workflows/ci-failure-issue.yml が起票する。横断ループの
+# ci-triage（LLM セッションでの CI 失敗解析）を候補から外す（agent-assets#394）。
+ci_failure_issue_deployed: true

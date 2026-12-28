@@ -1,0 +1,27 @@
+# main で workflow が失敗したら、issue を起票する（同じ件名の open issue があればコメントを足す）。
+# keroway/.github#36 の展開。
+#
+# workflow_run は workflow の name: で一致を見るため、監視対象の name: を変えたらここも直す。
+# PR だけで走る ci.yml は、main の失敗として起票されないため含めない。
+name: ci-failure-issue
+
+# workflow_run自体は一般に危険だが、呼び出し先 reusable-ci-failure-issue.yml は
+# PRコードのcheckoutもshell実行もせず、run.name/run.head_branchを切り詰めた上で
+# GitHub API（issues.create/createComment）の引数として渡すだけ（keroway/.github#31で監査済み）。
+on: # zizmor: ignore[dangerous-triggers] — 詳細は上のコメント参照
+  workflow_run:
+    workflows:
+      - "Deploy to Cloudflare Workers"
+      - "osv-scan"
+      - "secret-scan"
+      - "workflow-lint"
+    types: [completed]
+
+permissions:
+  issues: write
+
+jobs:
+  file-or-update-issue:
+    if: github.event.workflow_run.conclusion == 'failure'
+    # 更新手順は docs/reusable-workflow-sha-pinning.md を参照。
+    uses: keroway/.github/.github/workflows/reusable-ci-failure-issue.yml@ed8f51d67b88444a6f7e22ceacdd864ddcaf5c92 # v1.2.0

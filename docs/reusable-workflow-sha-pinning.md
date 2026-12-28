@@ -10,6 +10,7 @@
 - `.github/workflows/osv-scan.yml`
 - `.github/workflows/gitleaks.yml`
 - `.github/workflows/workflow-lint.yml`
+- `.github/workflows/ci-failure-issue.yml`
 
 ## SHA の更新手順
 
@@ -26,7 +27,7 @@
 
 ## Renovate との関係
 
-このリポジトリの依存更新は Renovate（`.github/renovate.json5`）が担う。上記 3 ファイルの
+このリポジトリの依存更新は Renovate（`.github/renovate.json5`）が担う。osv-scan / gitleaks / workflow-lint の
 参照は `keroway/.github v1.0.0` として検出されている（Dependency Dashboard、#81）。
 ただし 2026-12-08 時点でタグは `v1.0.0` のみで、Renovate がこの SHA ピンの更新 PR を
 作った実績はまだ確認していない。新しいタグを切っても更新 PR が出ない場合は、
