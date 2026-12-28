@@ -42,7 +42,7 @@ Pages プロジェクトは、Workers での運用が安定するまで削除し
 
 - `.github/workflows/ci.yml`: `preview` ジョブ全体を削除する
 - `cloudflare.config.ts` と `scripts/check-cloudflare-config.test.mjs` を削除する（必ず両方。テストは `cloudflare.config.ts` を読む）
-- `package.json`: `check:csp:test` を `node --test scripts/check-csp-scripts.test.mjs` にする
+- `package.json`: `check:csp:test` を `node --test scripts/check-csp-scripts.test.mjs scripts/check-overrides.test.mjs` にする（除くのは `check-cloudflare-config.test.mjs` だけ。`check-overrides.test.mjs` は依存の上限検査なので残す）
 
 記述:
 
