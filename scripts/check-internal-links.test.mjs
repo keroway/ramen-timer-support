@@ -2348,6 +2348,10 @@ for (const [name, text] of [
   ["ドメインの大文字と和文の続く本文", "app@KEROWAY.comへ。"],
   ["アドレスのない本文", "メールする"],
   ["隠れた別アドレスを含む本文", "<span hidden>a@example.invalid</span>x"],
+  [
+    "ブロック要素で区切った本文",
+    "<div>Contact</div><div>app@keroway.com</div><p>x</p>",
+  ],
 ]) {
   test(`問い合わせリンクは${name}なら通る (#538)`, (t) => {
     const link = shownLink(text);

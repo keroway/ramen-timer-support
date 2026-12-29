@@ -171,9 +171,16 @@ function isContactAddress(address) {
 }
 
 // 表示テキスト中のメールアドレス。和文が空白なしで続いても切り出せるように、
-// ASCII の文字だけを読む。
+// ASCII の文字だけを読む。後読みで連続文字列の途中からの再走査を避ける。
 const DISPLAYED_ADDRESS =
-  /[\w.!#$%&'*+/=?^`{|}~-]+@[a-z\d-]+(?:\.[a-z\d-]+)*/gi;
+  /(?<![\w.!#$%&'*+/=?^`{|}~-])[\w.!#$%&'*+/=?^`{|}~-]+@[a-z\d-]+(?:\.[a-z\d-]+)*/gi;
+
+// 前後で表示が改行される要素。リンク本文の語がつながって読まれないようにする。
+const BLOCK_TAGS = new Set(
+  "address article aside blockquote dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section summary table td th tr ul".split(
+    " "
+  )
+);
 
 // リンク本文に書かれた、公式窓口ではないアドレス (#538)。読者はこれをコピーする。
 function wrongAddresses(text) {
@@ -424,6 +431,8 @@ export function findLinks(html) {
       !hidden.inside()
     ) {
       contactText += html.slice(textStart, index);
+      const boundary = (groups.tag ?? groups.end)?.toLowerCase();
+      if (BLOCK_TAGS.has(boundary)) contactText += "\n";
     }
     if (
       section &&
@@ -743,7 +752,11 @@ export function findLinks(html) {
   }
   // 終了タグのないリンクは、文書の末尾まで本文が続く。
   if (contactText !== undefined) {
-    contactTexts.push(contactText + html.slice(textStart));
+    const shownTail =
+      templateDepth === 0 && noscriptDepth === 0 && !hidden.inside();
+    contactTexts.push(
+      shownTail ? contactText + html.slice(textStart) : contactText
+    );
   }
   // base はリンクより後ろにあっても効くので、走査し終えてから判定する (#489)。
   // 同じ文書にとどまるのは未指定・空・_self・_parent・_top だけ。_blank や名前付きの
