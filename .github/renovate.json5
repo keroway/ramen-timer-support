@@ -24,6 +24,16 @@
       depNameTemplate: "sharp-cli",
       datasourceTemplate: "npm",
     },
+    // Pages への切り戻し手順が指定する wrangler も依存に無いため、同様に拾う（#530）。
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^docs/cloudflare-workers-setup\\.md$/"],
+      matchStrings: [
+        "pnpm dlx wrangler@(?<currentValue>\\d+\\.\\d+\\.\\d+)\\s",
+      ],
+      depNameTemplate: "wrangler",
+      datasourceTemplate: "npm",
+    },
   ],
   packageRules: [
     {
