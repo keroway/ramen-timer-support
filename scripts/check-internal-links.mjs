@@ -37,6 +37,8 @@
 // datetime と一致すること (#329) も検証する。
 // プライバシーポリシーの日英それぞれの言語セクションに公式窓口宛ての mailto:
 // リンクがあることも検証する (#340)。
+// 両ページの公式窓口宛てリンクの本文にアドレスがあれば、公式窓口と一致することも
+// 検証する (#538)。
 // 各ページに同一オリジンの rel=icon と apple-touch-icon の link があることも
 // 検証する (#334)。
 // 同一オリジンの rel=icon の参照先は SVG、apple-touch-icon の参照先は読み取れる
@@ -152,8 +154,6 @@ function decodeCharRefs(text) {
   });
 }
 
-// mailto: の宛先に公式窓口が含まれるか (#306, #310)。ドメインは大文字小文字を
-// 区別せず、ローカル部は区別する (RFC 5321 §2.4)。
 // 実在する暦日の YYYY-MM-DD か (#342)。Date は 2 月 30 日などを翌月へ繰り上げるので
 // 往復させて照合する。
 function isCalendarDate(value) {
@@ -162,17 +162,35 @@ function isCalendarDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
+// ドメインは大文字小文字を区別せず、ローカル部は区別する (RFC 5321 §2.4)。
+function isContactAddress(address) {
+  return (
+    address.replace(/@.*$/, (domain) => domain.toLowerCase()) ===
+    CONTACT_ADDRESS
+  );
+}
+
+// 表示テキスト中のメールアドレス。和文が空白なしで続いても切り出せるように、
+// ASCII の文字だけを読む。
+const DISPLAYED_ADDRESS =
+  /[\w.!#$%&'*+/=?^`{|}~-]+@[a-z\d-]+(?:\.[a-z\d-]+)*/gi;
+
+// リンク本文に書かれた、公式窓口ではないアドレス (#538)。読者はこれをコピーする。
+function wrongAddresses(text) {
+  const shown = decodeCharRefs(text).replaceAll("\u200B", "");
+  return (shown.match(DISPLAYED_ADDRESS) ?? []).filter(
+    (address) => !isContactAddress(address)
+  );
+}
+
+// mailto: の宛先に公式窓口が含まれるか (#306, #310)。
 function isContactMailto(href) {
   const match = /^\s*mailto:([^?#]*)/i.exec(href);
   if (match === null) return false;
   try {
     return decodeURIComponent(match[1])
       .split(",")
-      .some(
-        (a) =>
-          a.trim().replace(/@.*$/, (domain) => domain.toLowerCase()) ===
-          CONTACT_ADDRESS
-      );
+      .some((a) => isContactAddress(a.trim()));
   } catch {
     return false;
   }
@@ -313,6 +331,9 @@ export function findLinks(html) {
   // template の中身でも hidden でも inert でもない公式窓口宛てのリンクがあるか
   // (#306, #322)。
   let hasContactLink = false;
+  // 表示される公式窓口宛てリンクの本文 (#538)。contactText は読み取り中のもの。
+  const contactTexts = [];
+  let contactText;
   const skipTargets = [];
   // 自身も祖先も hidden でないスキップリンクだけが必須リンクの候補になる
   // (#278, #294)。
@@ -397,6 +418,14 @@ export function findLinks(html) {
       }
     }
     if (
+      contactText !== undefined &&
+      templateDepth === 0 &&
+      noscriptDepth === 0 &&
+      !hidden.inside()
+    ) {
+      contactText += html.slice(textStart, index);
+    }
+    if (
       section &&
       !inHeading &&
       templateDepth === 0 &&
@@ -449,7 +478,11 @@ export function findLinks(html) {
         inHeading = false;
         inH1 = false;
       }
-      if (end === "a") inLink = false;
+      if (end === "a") {
+        inLink = false;
+        if (contactText !== undefined) contactTexts.push(contactText);
+        contactText = undefined;
+      }
       if (end === "summary") inSummary = false;
       if (end === "head") inHead = false;
       if (end === "main" && mainDepth > 0) mainDepth -= 1;
@@ -520,6 +553,7 @@ export function findLinks(html) {
     }
     // <br> は表示を分断する。
     if (time && shown && tag === "br") time.text += "\n";
+    if (contactText !== undefined && shown && tag === "br") contactText += "\n";
     if (!inert && /^h[1-6]$/.test(tag)) {
       inHeading = true;
       inH1 = tag === "h1";
@@ -674,6 +708,8 @@ export function findLinks(html) {
       continue;
     }
     links.push(href);
+    // 操作できないリンクでも本文は読めるので、表示されるものはすべて照合する。
+    if (tag === "a" && shown && isContactMailto(href)) contactText = "";
     // inert のリンクは操作できない。area は void なので自身の hidden / inert も
     // 併せて見る (#322, #328)。負の tabindex のリンクは Tab の順次フォーカスで
     // 選べない (#350, #370)。閉じた details の隠れた部分のリンクも初期表示では
@@ -705,6 +741,10 @@ export function findLinks(html) {
       }
     }
   }
+  // 終了タグのないリンクは、文書の末尾まで本文が続く。
+  if (contactText !== undefined) {
+    contactTexts.push(contactText + html.slice(textStart));
+  }
   // base はリンクより後ろにあっても効くので、走査し終えてから判定する (#489)。
   // 同じ文書にとどまるのは未指定・空・_self・_parent・_top だけ。_blank や名前付きの
   // target は別の閲覧先へ開くので、本文へ移動する導線に数えない (#482, #489, #496)。
@@ -725,6 +765,7 @@ export function findLinks(html) {
     hasOgImage,
     ogSizes,
     hasContactLink,
+    contactTexts,
     noindex,
     anyNoindex,
     viewports,
@@ -1346,6 +1387,7 @@ export function checkInternalLinks(
       hasOgImage,
       ogSizes,
       hasContactLink,
+      contactTexts,
       noindex,
       anyNoindex,
       viewports,
@@ -1429,6 +1471,14 @@ export function checkInternalLinks(
         source,
         expected: `mailto:${CONTACT_ADDRESS} の問い合わせリンク`,
       });
+    }
+    if (requireContactLink && CANONICAL_PAGES.has(source)) {
+      for (const address of contactTexts.flatMap(wrongAddresses)) {
+        broken.push({
+          source,
+          expected: `問い合わせリンクの表示アドレス ${CONTACT_ADDRESS} (表示: ${address})`,
+        });
+      }
     }
     if (requireLangSections && source === "privacy/index.html") {
       for (const lang of POLICY_LANGS) {

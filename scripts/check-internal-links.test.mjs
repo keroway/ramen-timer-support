@@ -2325,6 +2325,70 @@ for (const [name, ja, en, missing] of [
   });
 }
 
+// href が公式窓口でも、読者がコピーする表示アドレスを照合する (#538)。
+const shownLink = (text) => `<a href="mailto:app@keroway.com">${text}</a>`;
+const officialLink = shownLink("<code>app@keroway.com</code>");
+const wrongShown = (source, address) => ({
+  source,
+  expected: `問い合わせリンクの表示アドレス app@keroway.com (表示: ${address})`,
+});
+const checkShown = (t, top, ja, en) =>
+  check(
+    t,
+    {
+      "index.html": top,
+      "privacy/index.html": `${langSection("ja", `<p>本文</p>${ja}`)}${langSection("en", `<p>本文</p>${en}`)}`,
+    },
+    policyContactRequired
+  ).broken;
+
+for (const [name, text] of [
+  ["現行のトップの本文", "\n  app@keroway.com へメールする\n"],
+  ["code で囲んだ本文", "\n  <code>app@keroway.com</code>\n"],
+  ["ドメインの大文字と和文の続く本文", "app@KEROWAY.comへ。"],
+  ["アドレスのない本文", "メールする"],
+  ["隠れた別アドレスを含む本文", "<span hidden>a@example.invalid</span>x"],
+]) {
+  test(`問い合わせリンクは${name}なら通る (#538)`, (t) => {
+    const link = shownLink(text);
+    assert.deepEqual(checkShown(t, link, link, link), []);
+  });
+}
+
+for (const [name, text, address] of [
+  ["別アドレス", "app@example.invalid へメールする", "app@example.invalid"],
+  [
+    "code 内の別アドレス",
+    "<code>app@example.invalid</code>",
+    "app@example.invalid",
+  ],
+  [
+    "要素で分けた別アドレス",
+    "<span>app@</span><!-- --><wbr>example.invalid",
+    "app@example.invalid",
+  ],
+  ["数値参照の別アドレス", "app&#64;example.invalid", "app@example.invalid"],
+  ["ローカル部の大文字小文字違い", "App@keroway.com", "App@keroway.com"],
+]) {
+  test(`トップの問い合わせリンクの本文が${name}なら失敗する (#538)`, (t) => {
+    assert.deepEqual(
+      checkShown(t, shownLink(text), officialLink, officialLink),
+      [wrongShown("index.html", address)]
+    );
+  });
+
+  for (const lang of ["ja", "en"]) {
+    test(`ポリシー (${lang}) の問い合わせリンクの本文が${name}なら失敗する (#538)`, (t) => {
+      const [ja, en] = ["ja", "en"].map((l) =>
+        l === lang ? shownLink(text) : officialLink
+      );
+      assert.deepEqual(checkShown(t, officialLink, ja, en), [
+        wrongShown("privacy/index.html", address),
+      ]);
+    });
+  }
+}
+
 // 言語セクションだけを本番と同じ既定値で検査する (#311)。
 const langRequired = {
   requirePolicyItems: false,
