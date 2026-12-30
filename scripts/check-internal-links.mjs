@@ -124,10 +124,12 @@ function neverMatchesScreen(media) {
     );
 }
 
-// 空白とゼロ幅スペースを表す文字参照。nbsp と数値参照はセミコロンなしでも
-// 復号される (HTML Standard, character reference state)。
+// 空白とゼロ幅スペースを表す文字参照と、表示アドレスの区切りを表す
+// commat・period (#544)。nbsp と数値参照はセミコロンなしでも復号される
+// (HTML Standard, character reference state)。
 const CHAR_REF =
-  /&(?:#[xX]([\da-fA-F]+);?|#(\d+);?|nbsp;?|(?:NonBreakingSpace|ensp|emsp|emsp1[34]|numsp|puncsp|thinsp|ThinSpace|hairsp|VeryThinSpace|MediumSpace|Tab|NewLine|ZeroWidthSpace|Negative(?:VeryThin|Thin|Medium|Thick)Space);)/g;
+  /&(?:#[xX]([\da-fA-F]+);?|#(\d+);?|(commat|period);|nbsp;?|(?:NonBreakingSpace|ensp|emsp|emsp1[34]|numsp|puncsp|thinsp|ThinSpace|hairsp|VeryThinSpace|MediumSpace|Tab|NewLine|ZeroWidthSpace|Negative(?:VeryThin|Thin|Medium|Thick)Space);)/g;
+const NAMED_PUNCTUATION = { commat: "@", period: "." };
 
 // テキストが空白 (文字参照で表されたものを含む) 以外を持つか (#335)。
 // ゼロ幅スペース (U+200B) は trim で除かれないが、表示されない (#476)。
@@ -144,9 +146,11 @@ function hasWords(text) {
   );
 }
 
-// 数値文字参照を復号し、空白の名前付き参照は空白にする。
+// 数値文字参照と commat・period を復号し、空白の名前付き参照は空白にする。
+// 1 回の置換で済ませ、復号結果を再び復号しない。
 function decodeCharRefs(text) {
-  return text.replace(CHAR_REF, (ref, hex, dec) => {
+  return text.replace(CHAR_REF, (ref, hex, dec, name) => {
+    if (name !== undefined) return NAMED_PUNCTUATION[name];
     if (hex === undefined && dec === undefined) return " ";
     const code = Number.parseInt(hex ?? dec, hex ? 16 : 10);
     // 範囲外の参照は U+FFFD として表示されるので、そのまま残す。
