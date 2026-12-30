@@ -187,8 +187,9 @@ const BLOCK_TAGS = new Set(
 );
 
 // リンク本文に書かれた、公式窓口ではないアドレス (#538)。読者はこれをコピーする。
+// text は文字参照を復号済み。
 function wrongAddresses(text) {
-  const shown = decodeCharRefs(text).replaceAll("\u200B", "");
+  const shown = text.replaceAll("\u200B", "");
   return (shown.match(DISPLAYED_ADDRESS) ?? []).filter(
     (address) => !isContactAddress(address)
   );
@@ -434,7 +435,8 @@ export function findLinks(html) {
       noscriptDepth === 0 &&
       !hidden.inside()
     ) {
-      contactText += html.slice(textStart, index);
+      // 要素やコメントで分かれた文字参照は表示でも復号されないので、結合前に復号する。
+      contactText += decodeCharRefs(html.slice(textStart, index));
       const boundary = (groups.tag ?? groups.end)?.toLowerCase();
       if (BLOCK_TAGS.has(boundary)) contactText += "\n";
     }
@@ -759,7 +761,9 @@ export function findLinks(html) {
     const shownTail =
       templateDepth === 0 && noscriptDepth === 0 && !hidden.inside();
     contactTexts.push(
-      shownTail ? contactText + html.slice(textStart) : contactText
+      shownTail
+        ? contactText + decodeCharRefs(html.slice(textStart))
+        : contactText
     );
   }
   // base はリンクより後ろにあっても効くので、走査し終えてから判定する (#489)。

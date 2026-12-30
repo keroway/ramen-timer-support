@@ -2380,6 +2380,11 @@ for (const [name, text, address] of [
     "app@example.invalid",
   ],
   [
+    "要素で分断した参照を含むアドレス",
+    "app@keroway&per<span>iod;</span>com",
+    "app@keroway",
+  ],
+  [
     "period の参照の別アドレス",
     "app@keroway&period;com&period;invalid",
     "app@keroway.com.invalid",
