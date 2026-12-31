@@ -535,6 +535,28 @@ test("同一オリジン・data: 画像の参照と template / コメント内�
   }
 });
 
+test("SVG の image / feImage の別オリジン参照を拒否する (#552)", () => {
+  for (const html of [
+    '<svg><image href="https://example.invalid/a.png"/></svg>',
+    '<svg><image xlink:href="//example.invalid/a.png" /></svg>',
+    '<svg><filter><feImage href="https://example.invalid/a.png"/></filter></svg>',
+    '<svg><filter><feImage xlink:href="https://example.invalid/a.png"/></filter></svg>',
+  ]) {
+    assert.equal(findViolations(page(html), SITE).length, 1, html);
+  }
+});
+
+test("SVG の image / feImage の同一オリジン・data:・文書内参照は通る (#552)", () => {
+  for (const html of [
+    '<svg><image href="/a.png"/></svg>',
+    '<svg><image xlink:href="data:image/png;base64,AAAA"/></svg>',
+    `<svg><filter><feImage href="${SITE}/a.png"/></filter></svg>`,
+    '<svg><filter><feImage xlink:href="#shape"/></filter></svg>',
+  ]) {
+    assert.deepEqual(findViolations(page(html), SITE), [], html);
+  }
+});
+
 test("img-src 等の緩和・削除を拒否する (#254)", () => {
   const base = headersCsp();
   for (const [from, to] of [
