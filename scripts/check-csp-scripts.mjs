@@ -429,6 +429,11 @@ const REF_ATTRS = [
   ["button", "formaction", false],
   ["input", "formaction", false],
   ["base", "href", false],
+  // SVG の image / feImage も img-src の対象 (#552)。タグ名は小文字化して比較する。
+  ["image", "href", true],
+  ["image", "xlink:href", true],
+  ["feimage", "href", true],
+  ["feimage", "xlink:href", true],
 ];
 
 function collectExternalRefs(tag, rawAttrs, siteOrigin, violations) {
