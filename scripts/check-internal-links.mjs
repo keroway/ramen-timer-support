@@ -64,6 +64,8 @@
 // 検証する (#478)。
 // open のない <dialog> の中身は、表示や操作を求める判定に数えない (#483)。
 // popover 属性を持つ要素の中身も同じく数えない (#490)。
+// 最終更新日と言語セクションの本文・項目も、閉じた <details> の隠れた部分は
+// 数えない (#546)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -413,7 +415,7 @@ export function findLinks(html) {
     // 直前のトークンとの間のテキスト。コメントや script 等はトークンなので含まない。
     // 子要素の中も終了タグまで集め、隠れた部分は除く (#336)。
     if (time && templateDepth === 0) {
-      if (noscriptDepth === 0 && !hidden.inside()) {
+      if (noscriptDepth === 0 && !hidden.inside() && !details.hides()) {
         time.text += html.slice(textStart, index);
       }
       if (groups.end?.toLowerCase() === "time") {
@@ -440,6 +442,7 @@ export function findLinks(html) {
       templateDepth === 0 &&
       noscriptDepth === 0 &&
       !hidden.inside() &&
+      !details.hides() &&
       hasWords(html.slice(textStart, index))
     ) {
       bodyLangs.add(section.lang);
@@ -469,7 +472,8 @@ export function findLinks(html) {
       itemHeading !== undefined &&
       templateDepth === 0 &&
       noscriptDepth === 0 &&
-      !hidden.inside()
+      !hidden.inside() &&
+      !details.hides()
     ) {
       itemHeading += html.slice(textStart, index);
     }
