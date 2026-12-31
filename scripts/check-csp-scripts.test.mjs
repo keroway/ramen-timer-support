@@ -3,13 +3,15 @@
 // script を検知でき、許可すべきものは誤検知しないことを確認する。
 
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   checkCspPolicy,
   checkHeaders,
   extractCsp,
+  findCssViolations,
   findViolations,
   readSiteOrigin,
 } from "./check-csp-scripts.mjs";
@@ -856,5 +858,98 @@ test("通常の https / 相対 / mailto リンクと template 内は通る (#243
     '<template><a href="javascript:x()">x</a></template>',
   ]) {
     assert.deepEqual(findViolations(page(html), SITE), [], html);
+  }
+});
+
+// dist/ の代わりに scripts/ を置き場にして、実在する同一オリジンの参照先を用意する。
+const cssViolations = (css) =>
+  findCssViolations(
+    css,
+    SITE,
+    fileURLToPath(new URL(".", import.meta.url)),
+    "_astro/a.css"
+  );
+const EXISTING = "/entrypoint-fixture.mjs";
+
+test("CSS の別オリジン参照を拒否する (#559)", () => {
+  for (const css of [
+    "a{background:url(https://example.com/a.png)}",
+    'a{background:URL( "//example.com/a.png" )}',
+    "a{background:u\\72l(https://example.com/a.png)}",
+    "a{background:/* x */url('https://example.com/a.png')}",
+    '@import "https://example.com/a.css";',
+    "@import url(https://example.com/a.css);",
+    '@\\69mport/**/"https://example.com/a.css";',
+    'a{background:image-set("https://example.com/a.png" 1x)}',
+    'a{background:-webkit-image-set("https://example.com/a.png" 1x)}',
+    "@font-face{font-family:x;src:url(data:font/woff2;base64,AA)}",
+    '@media print{@font-face{src:url("data:font/woff2;base64,AA")}}',
+    '@import "data:text/css,a{}";',
+  ]) {
+    assert.equal(cssViolations(css).length, 1, css);
+  }
+});
+
+test("CSS の同一オリジンの参照切れを拒否する (#559)", () => {
+  for (const css of [
+    "a{background:url(/missing.png)}",
+    "a{background:url(missing.png)}",
+    '@import "/missing.css";',
+    "a{background:url(/)}",
+    "a{background:url(/%zz)}",
+    'a{background:url("")}',
+  ]) {
+    assert.equal(cssViolations(css).length, 1, css);
+  }
+});
+
+test("CSS の解釈できない参照の書き方を拒否する (#559)", () => {
+  for (const css of [
+    "a{background:url(https\\3a //example.com/a.png)}",
+    'a{background:url("https:\\2f\\2f example.com/a.png")}',
+    "a{background:url(a b.png)}",
+    "a{background:url(/*x*/a.png)}",
+    "a{background:url(a.png",
+    'a{content:"abc\n}',
+    "@import foo;",
+    "a{background:image-set(var(--x) 1x)}",
+  ]) {
+    assert.notDeepEqual(cssViolations(css), [], css);
+  }
+});
+
+test("CSS の実在する参照・data: 画像・コメントと文字列内の記述は通る (#559)", () => {
+  for (const css of [
+    `a{background:url(${EXISTING})}`,
+    `a{background:url(".${EXISTING.replace("/", "/../")}?v=1#x")}`,
+    `@import "${EXISTING}";`,
+    "a{background:url(data:image/png;base64,AA)}",
+    'a{background:url("data:image/svg+xml,<svg xmlns=%27x%27/>")}',
+    "a{filter:url(#f)}",
+    "/* url(https://example.com/a.png) */a{}",
+    'a::after{content:"url(https://example.com/a.png) @import"}',
+    '.a\\:b{content:"\\201C";font-family:"x y"}',
+    "a{width:calc(1px + var(--x))}",
+  ]) {
+    assert.deepEqual(cssViolations(css), [], css);
+  }
+});
+
+test("dist/ 配下の CSS を検査して失敗させる (#559)", (t) => {
+  const results = runViaBothPaths(
+    t,
+    "check-csp-scripts.mjs",
+    "<p>x</p>",
+    (dist) => {
+      mkdirSync(join(dist, "_astro"));
+      writeFileSync(
+        join(dist, "_astro", "a.css"),
+        "body{background-image:url(https://example.com/a.png)}"
+      );
+    }
+  );
+  for (const { status, stderr } of results) {
+    assert.equal(status, 1);
+    assert.match(stderr, /a\.css: 別オリジンの url\(\)/);
   }
 });
