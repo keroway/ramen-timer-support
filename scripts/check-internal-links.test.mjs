@@ -2347,6 +2347,8 @@ for (const [name, text] of [
   ["code で囲んだ本文", "\n  <code>app@keroway.com</code>\n"],
   ["ドメインの大文字と和文の続く本文", "app@KEROWAY.comへ。"],
   ["アドレスのない本文", "メールする"],
+  ["名前付き参照で書いた公式窓口", "app&commat;keroway&period;com"],
+  ["二重にエスケープした参照の本文", "app&#38;commat;example.invalid"],
   ["隠れた別アドレスを含む本文", "<span hidden>a@example.invalid</span>x"],
   [
     "ブロック要素で区切った本文",
@@ -2372,6 +2374,21 @@ for (const [name, text, address] of [
     "app@example.invalid",
   ],
   ["数値参照の別アドレス", "app&#64;example.invalid", "app@example.invalid"],
+  [
+    "commat の参照の別アドレス",
+    "app&commat;example.invalid",
+    "app@example.invalid",
+  ],
+  [
+    "要素で分断した参照を含むアドレス",
+    "app@keroway&per<span>iod;</span>com",
+    "app@keroway",
+  ],
+  [
+    "period の参照の別アドレス",
+    "app@keroway&period;com&period;invalid",
+    "app@keroway.com.invalid",
+  ],
   ["ローカル部の大文字小文字違い", "App@keroway.com", "App@keroway.com"],
 ]) {
   test(`トップの問い合わせリンクの本文が${name}なら失敗する (#538)`, (t) => {
