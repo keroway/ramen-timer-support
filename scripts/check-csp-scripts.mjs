@@ -6,8 +6,8 @@
 // 許可: 同一オリジンの src 付き script / 実行されないデータブロック (type が JS 以外)。
 // CSP の script-src を変更する場合は、この検査も合わせて更新する。
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -622,12 +622,180 @@ export function findViolations(html, siteOrigin) {
   return violations;
 }
 
-export function* htmlFiles(dir) {
+// CSS の字句単位。コメント・文字列・識別子 (エスケープ込み) と、それ以外の 1 文字。
+// 識別子の形にしてから比べるので、u\72l( のような書き方も url( として扱える。
+const CSS_TOKEN =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: CSS の識別子は ASCII 外の文字を含む
+  /(?<comment>\/\*[\s\S]*?(?:\*\/|$))|(?<string>"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?)|(?<ident>(?:[-\w]|[^\x00-\x7f]|\\(?:[0-9a-fA-F]{1,6}[ \t\n]?|[^\n0-9a-fA-F]))+)|(?<space>[ \t\n]+)|(?<other>[\s\S])/g;
+
+// 引数の文字列を URL として取得する関数 (url() は別に扱う)。
+const CSS_STRING_URL_FUNCTIONS = new Set([
+  "image-set",
+  "-webkit-image-set",
+  "image",
+  "cross-fade",
+  "src",
+]);
+
+function decodeCssIdent(ident) {
+  return ident.replace(
+    /\\(?:([0-9a-fA-F]{1,6})[ \t\n]?|([\s\S]))/g,
+    (_, hex, ch) => {
+      if (hex === undefined) return ch;
+      const code = Number.parseInt(hex, 16);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
+    }
+  );
+}
+
+// url() と @import の参照先を取り出す (#559)。解釈できない書き方は黙って飛ばさず
+// errors に積む。allowData は img-src に従う参照 (data: 可) かどうか。
+function collectCssRefs(css) {
+  const tokens = [
+    ...css.replace(/\r\n?|\f/g, "\n").matchAll(CSS_TOKEN),
+  ].flatMap((m) => {
+    const [type, text] = Object.entries(m.groups).find(
+      ([, v]) => v !== undefined
+    );
+    return type === "comment" ? [] : [{ type, text }];
+  });
+  const refs = [];
+  const errors = [];
+  const blocks = []; // 開いている { } ごとの at-rule 名
+  const functions = []; // 開いている ( ) ごとの関数名
+  let atRule = "";
+
+  const skipSpace = (i) => {
+    while (tokens[i]?.type === "space") i += 1;
+    return i;
+  };
+  const addString = (text, label, allowData) => {
+    const closed = text.length > 1 && text.endsWith(text[0]);
+    const value = text.slice(1, -1);
+    if (!closed || value.includes("\\"))
+      errors.push(`${label} の文字列を解釈できません: ${text}`);
+    else refs.push({ label, value, allowData });
+  };
+  // tokens[open] は url の直後の "("。読み終えた ")" の位置を返す。
+  const readUrl = (open, label, allowData) => {
+    let i = skipSpace(open + 1);
+    const quoted = tokens[i]?.type === "string";
+    let value = "";
+    for (; i < tokens.length && tokens[i].text !== ")"; i += 1)
+      value += tokens[i].text;
+    if (i >= tokens.length) {
+      errors.push(`${label} が閉じていません: ${value}`);
+    } else if (quoted) {
+      addString(tokens[skipSpace(open + 1)].text, label, allowData);
+    } else if (/["'(\\\s]|\/\*/.test(value.trim())) {
+      errors.push(`${label} を解釈できません: ${value}`);
+    } else {
+      // コメントは引用符なし url() の中ではコメントにならない (上で失敗させる)。
+      refs.push({ label, value: value.trim(), allowData });
+    }
+    return i;
+  };
+  const allowsData = () => !blocks.includes("font-face");
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const { type, text } = tokens[i];
+    if (type === "string") {
+      if (text.length === 1 || !text.endsWith(text[0]))
+        errors.push(`閉じていない文字列があります: ${text}`);
+      else if (CSS_STRING_URL_FUNCTIONS.has(functions.at(-1)))
+        addString(text, `${functions.at(-1)}()`, allowsData());
+    } else if (type === "ident") {
+      const name = decodeCssIdent(text).toLowerCase();
+      if (tokens[i + 1]?.text !== "(") continue;
+      if (name === "url") {
+        i = readUrl(i + 1, "url()", allowsData());
+      } else {
+        if (
+          name === "var" &&
+          functions.some((f) => CSS_STRING_URL_FUNCTIONS.has(f))
+        )
+          errors.push("画像関数の中の var() は参照先を解釈できません");
+        functions.push(name);
+        i += 1;
+      }
+    } else if (text === "@" && tokens[i + 1]?.type === "ident") {
+      atRule = decodeCssIdent(tokens[i + 1].text).toLowerCase();
+      i += 1;
+      if (atRule !== "import") continue;
+      const next = skipSpace(i + 1);
+      if (tokens[next]?.type === "string") {
+        addString(tokens[next].text, "@import", false);
+        i = next;
+      } else if (
+        decodeCssIdent(tokens[next]?.text ?? "").toLowerCase() === "url" &&
+        tokens[next + 1]?.text === "("
+      ) {
+        i = readUrl(next + 1, "@import", false);
+      } else {
+        errors.push("@import の参照先を解釈できません");
+      }
+    } else if (text === "(") {
+      functions.push("");
+    } else if (text === ")") {
+      functions.pop();
+    } else if (text === "{") {
+      blocks.push(atRule);
+      atRule = "";
+    } else if (text === "}") {
+      blocks.pop();
+      atRule = "";
+    } else if (text === ";") {
+      atRule = "";
+    }
+  }
+  return { refs, errors };
+}
+
+// CSS の参照先が別オリジンでなく、同一オリジンなら distDir に実在することを検査する。
+// cssPath は distDir からの相対パス ("/" 区切り)。相対 URL の基準になる。
+export function findCssViolations(css, siteOrigin, distDir, cssPath) {
+  const { refs, errors: violations } = collectCssRefs(css);
+  const base = new URL(cssPath, `${siteOrigin}/`);
+  for (const { label, value, allowData } of refs) {
+    // 文書内参照 (SVG のフィルター等) は取得を伴わない。
+    if (value.startsWith("#")) continue;
+    if (value.trim() === "") {
+      violations.push(`${label} の参照先が空です`);
+      continue;
+    }
+    if (/^\s*data:/i.test(value)) {
+      if (!allowData)
+        violations.push(`${label} の data: URL は CSP で拒否されます`);
+      continue;
+    }
+    const before = violations.length;
+    checkSameOriginRef(label, value, siteOrigin, violations, false);
+    if (violations.length > before) continue;
+    let found = false;
+    try {
+      const path = join(
+        distDir,
+        decodeURIComponent(new URL(value, base).pathname)
+      );
+      found = statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+    } catch {
+      // 復号できないパスは参照切れとして扱う。
+    }
+    if (!found) violations.push(`${label} の参照先がありません: ${value}`);
+  }
+  return violations;
+}
+
+function* distFiles(dir, extension) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* htmlFiles(path);
-    else if (entry.name.endsWith(".html")) yield path;
+    if (entry.isDirectory()) yield* distFiles(path, extension);
+    else if (entry.name.endsWith(extension)) yield path;
   }
+}
+
+export function htmlFiles(dir) {
+  return distFiles(dir, ".html");
 }
 
 function main() {
@@ -657,6 +825,14 @@ function main() {
   if (count === 0) {
     console.error("dist/ に HTML がありません。先に build を実行してください");
     process.exit(1);
+  }
+  for (const file of distFiles(DIST, ".css")) {
+    const cssPath = relative(DIST, file).split(sep).join("/");
+    const css = readFileSync(file, "utf8");
+    for (const v of findCssViolations(css, siteOrigin, DIST, cssPath)) {
+      console.error(`${file}: ${v}`);
+      failures += 1;
+    }
   }
   if (failures > 0) process.exit(1);
   console.log(`CSP script-src 検査: ${count} ファイル OK`);
