@@ -2511,6 +2511,14 @@ for (const [name, item] of [
     "途中に hidden の見出しがある",
     "<h3>1. 項目</h3><div hidden><h3>補足</h3></div><p>本文</p>",
   ],
+  [
+    "本文が open 付き details にある (#546)",
+    "<h3>1. 項目</h3><details open><summary>s</summary><p>本文</p></details>",
+  ],
+  [
+    "見出しと本文が閉じた details の summary にある (#546)",
+    "<details><summary><h3>1. 項目</h3><p>本文</p></summary></details>",
+  ],
 ]) {
   test(`項目 1 の${name}ポリシーは通る (#356)`, (t) => {
     const items = policyItems({ 1: item });
@@ -2570,6 +2578,14 @@ for (const [name, item] of [
     "<h3>1. 項目</h3><p>&middot &amp</p>",
   ],
   ["template に入れた", `<template>${policyItem(1)}</template>`],
+  [
+    "本文を閉じた details に入れた (#546)",
+    "<h3>1. 項目</h3><details><summary></summary><p>本文</p></details>",
+  ],
+  [
+    "見出しを閉じた details に入れた (#546)",
+    "<details><summary>s</summary><h3>1. 項目</h3></details><p>本文</p>",
+  ],
   [
     "本文を noscript に入れた (#444)",
     "<h3>1. 項目</h3><noscript><p>本文</p></noscript>",
@@ -3039,6 +3055,14 @@ for (const [name, date] of [
     '<time datetime="2026-02-29">2026-02-29</time>',
   ],
   ["hidden にした", `<div hidden>${policyDate}</div>`],
+  [
+    "閉じた details に入れた (#546)",
+    `<details><summary>s</summary>${policyDate}</details>`,
+  ],
+  [
+    "閉じた details の中だけに書いた (#546)",
+    '<time datetime="2026-06-07"><details><summary></summary>2026-06-07</details></time>',
+  ],
   ["template に入れた", `<template>${policyDate}</template>`],
   ["noscript に入れた (#444)", `<noscript>${policyDate}</noscript>`],
   [
@@ -3075,6 +3099,22 @@ for (const [name, date] of [
         expected: "最終更新日の <time datetime>",
       },
     ]);
+  });
+}
+
+for (const [name, date] of [
+  [
+    "open 付き details",
+    `<details open><summary>s</summary>${policyDate}</details>`,
+  ],
+  [
+    "閉じた details の summary",
+    `<details><summary>${policyDate}</summary></details>`,
+  ],
+]) {
+  test(`最終更新日が${name}にあるポリシーは通る (#546)`, (t) => {
+    const files = { "privacy/index.html": `${date}${bothLangs}` };
+    assert.deepEqual(check(t, files, dateRequired).broken, []);
   });
 }
 
