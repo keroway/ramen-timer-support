@@ -248,7 +248,25 @@ export function checkCspPolicy(csp) {
     "style-src-elem": ["'self'"],
     "script-src-attr": ["'self'", "'none'"],
     "style-src-attr": ["'self'", "'none'"],
+    // 存在すると default-src より優先される取得系ディレクティブ (#557)。
+    "child-src": ["'self'", "'none'"],
+    "font-src": ["'self'", "'none'"],
+    "frame-src": ["'self'", "'none'"],
+    "manifest-src": ["'self'", "'none'"],
+    "media-src": ["'self'", "'none'"],
+    "worker-src": ["'self'", "'none'"],
   };
+  // 上のどれにも無いディレクティブは、緩和かどうかを判断できないので失敗させる (#557)。
+  const known = new Set([
+    "script-src",
+    "style-src",
+    ...Object.keys(required),
+    ...Object.keys(allowed),
+  ]);
+  for (const name of directives.keys()) {
+    if (!known.has(name))
+      violations.push(`CSP の ${name} はこの検査が扱わないディレクティブです`);
+  }
   for (const [name, ok] of Object.entries(allowed)) {
     const values = directives.get(name);
     if (values === undefined) continue;

@@ -170,10 +170,7 @@ test("CSP の緩和・削除を拒否する (#219)", () => {
   const base = headersCsp();
   assert.equal(
     checkCspPolicy(
-      `${base}; x`.replace(
-        "style-src 'self'",
-        "style-src 'self' 'unsafe-inline'"
-      )
+      base.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
     ).length,
     1
   );
@@ -227,6 +224,36 @@ test("要素 / 属性専用ディレクティブによる許可元の変更を�
       name.endsWith("-elem") ? 1 : 0,
       `${name} 'none'`
     );
+  }
+});
+
+test("default-src を上書きする取得系ディレクティブの緩和を拒否する (#557)", () => {
+  const base = headersCsp();
+  for (const name of [
+    "child-src",
+    "font-src",
+    "frame-src",
+    "manifest-src",
+    "media-src",
+    "worker-src",
+  ]) {
+    for (const value of ["*", "https://example.com", "'self' data:"]) {
+      assert.equal(
+        checkCspPolicy(`${base}; ${name} ${value}`).length,
+        1,
+        `${name} ${value}`
+      );
+    }
+    for (const value of ["'self'", "'none'"]) {
+      assert.deepEqual(checkCspPolicy(`${base}; ${name} ${value}`), []);
+    }
+  }
+});
+
+test("検査が扱わないディレクティブを拒否する (#557)", () => {
+  const base = headersCsp();
+  for (const part of ["prefetch-src *", "x-unknown-src 'self'"]) {
+    assert.equal(checkCspPolicy(`${base}; ${part}`).length, 1, part);
   }
 });
 
