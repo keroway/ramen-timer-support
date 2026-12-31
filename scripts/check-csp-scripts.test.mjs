@@ -111,6 +111,51 @@ test("重複ヘッダー・不正な max-age・引用文字列内の immutable �
   }
 });
 
+test("Referrer-Policy / Permissions-Policy / HSTS の値の緩和を拒否する (#558)", () => {
+  const base = headersText();
+  const referrer = /strict-origin-when-cross-origin/;
+  const cases = [
+    [referrer, "unsafe-url"],
+    [referrer, "no-referrer-when-downgrade"],
+    [referrer, "no-referrer, unsafe-url"],
+    [/camera=\(\)/, "camera=*"],
+    [/camera=\(\)/, "camera=(self)"],
+    [/geolocation=\(\), /, ""],
+    [/microphone=\(\)/, "Microphone=()"],
+    [/camera=\(\)/, "camera=(), camera=*"],
+    [/camera=\(\)/, "camera=(),"],
+    [/; includeSubDomains/, ""],
+    [/; preload/, ""],
+    [/; preload/, "; preload-x"],
+  ];
+  for (const [from, to] of cases) {
+    assert.ok(base.match(from), `前提: ${from}`);
+    assert.equal(
+      checkHeaders(base.replace(from, to)).length,
+      1,
+      `${from} -> ${to}`
+    );
+  }
+});
+
+test("より厳しい値と無関係な機能の追加は通る (#558)", () => {
+  const base = headersText();
+  const cases = [
+    ["strict-origin-when-cross-origin", "no-referrer"],
+    ["strict-origin-when-cross-origin", "same-origin"],
+    ["strict-origin-when-cross-origin", "strict-origin"],
+    ["camera=()", "camera=(), fullscreen=(self)"],
+  ];
+  for (const [from, to] of cases) {
+    assert.ok(base.includes(from), `前提: ${from}`);
+    assert.deepEqual(
+      checkHeaders(base.replace(from, to)),
+      [],
+      `${from} -> ${to}`
+    );
+  }
+});
+
 test("限定パスのセキュリティヘッダーは /* の代わりにならない (#402)", () => {
   // /* と /_astro/* の欠落 6 件 + 限定パスでの再設定 2 件 (#501)。
   assert.equal(

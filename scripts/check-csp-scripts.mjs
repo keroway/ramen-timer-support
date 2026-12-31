@@ -131,6 +131,31 @@ function maxAgeOf(value, sep = ",") {
   return found && /^\d+$/.test(found[1]) ? Number(found[1]) : null;
 }
 
+// 現行値か、それより送る情報が少ない値だけを許可する (#558)。
+const REFERRER_POLICIES = [
+  "strict-origin-when-cross-origin",
+  "no-referrer",
+  "same-origin",
+  "strict-origin",
+];
+const DISABLED_FEATURES = ["geolocation", "microphone", "camera"];
+
+// Permissions-Policy は Structured Fields の辞書 (RFC 8941) で、構文エラーが
+// 1 つでもあるとヘッダー全体が無視される。解釈できないメンバーは失敗させる。
+// 同じキーは後勝ちのため、対象機能はすべての出現が () であることを要求する。
+function disablesFeatures(value) {
+  const members = (value ?? "").split(",").map((member) => member.trim());
+  const syntax =
+    /^[a-z*][a-z0-9_.*-]*=(\*|self|\( *((self|"[^"]*")( +(self|"[^"]*"))*)? *\))$/;
+  if (!members.every((member) => syntax.test(member))) return false;
+  return DISABLED_FEATURES.every((feature) => {
+    const found = members.filter((member) => member.startsWith(`${feature}=`));
+    return (
+      found.length > 0 && found.every((member) => member === `${feature}=()`)
+    );
+  });
+}
+
 // CSP 以外のセキュリティヘッダーとキャッシュ設定の欠落・緩和を検出する (#402)。
 export function checkHeaders(headersText) {
   const { blocks, unsets } = parseHeaderBlocks(headersText);
@@ -167,13 +192,25 @@ export function checkHeaders(headersText) {
     violations.push("/* の X-Frame-Options は DENY が必要です");
   if (get("/*", "X-Content-Type-Options")?.toLowerCase() !== "nosniff")
     violations.push("/* の X-Content-Type-Options は nosniff が必要です");
-  for (const name of ["Referrer-Policy", "Permissions-Policy"]) {
-    if (!get("/*", name)) violations.push(`/* の ${name} がありません`);
-  }
-  const hsts = maxAgeOf(get("/*", "Strict-Transport-Security"), ";");
-  if (hsts === null || hsts < YEAR)
+  if (!REFERRER_POLICIES.includes(get("/*", "Referrer-Policy")?.toLowerCase()))
     violations.push(
-      `/* の Strict-Transport-Security は max-age=${YEAR} 以上が必要です`
+      `/* の Referrer-Policy は ${REFERRER_POLICIES.join(" / ")} のいずれかが必要です`
+    );
+  if (!disablesFeatures(get("/*", "Permissions-Policy")))
+    violations.push(
+      `/* の Permissions-Policy は ${DISABLED_FEATURES.map((f) => `${f}=()`).join(", ")} が必要です`
+    );
+  const hstsValue = get("/*", "Strict-Transport-Security");
+  const hsts = maxAgeOf(hstsValue, ";");
+  const hstsNames = parseDirectives(hstsValue, ";").map(([name]) => name);
+  if (
+    hsts === null ||
+    hsts < YEAR ||
+    !hstsNames.includes("includesubdomains") ||
+    !hstsNames.includes("preload")
+  )
+    violations.push(
+      `/* の Strict-Transport-Security は max-age=${YEAR} 以上と includeSubDomains と preload が必要です`
     );
   const astro = get("/_astro/*", "Cache-Control") ?? "";
   const astroAge = maxAgeOf(astro);
