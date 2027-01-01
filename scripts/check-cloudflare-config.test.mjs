@@ -87,20 +87,63 @@ const expectedLines = {
   "ci.yml": [previewNumber, previewRun, previewUrl],
 };
 
+const deliveryRuns = { "deploy.yml": deployRun, "ci.yml": previewRun };
+
+// ステップ直下の if キーだけを拾う（env や run の中身は対象外）。
+const stepCondition = /^(?: {6}- | {8})["']?if["']?\s*:/m;
+
 // 部分一致では末尾の引数追加やコメント化を見逃すため、行全体を照合する (#512)。
 const checkWorkflow = (file, workflow) => {
   const lines = workflow.split("\n").map((line) => line.trim());
   for (const expected of expectedLines[file]) {
     assert.ok(lines.includes(expected), `${file}: ${expected}`);
   }
+  const deliverySteps = workflow
+    .split(/\n(?= {6}- )/)
+    .filter((step) =>
+      step.split("\n").some((line) => line.trim() === deliveryRuns[file])
+    );
+  // 配信コマンドが残っていても、if でステップごと飛ばせる (#563)。
+  for (const step of deliverySteps) {
+    assert.ok(!stepCondition.test(step), `${file}: 配信ステップの if`);
+  }
   if (file !== "ci.yml") return;
   // env は別ステップに効かないので、番号の渡し元は配信コマンドと同じステップに限る。
-  const uploadStep = workflow
-    .split(/\n(?= {6}- )/)
-    .map((step) => step.split("\n").map((line) => line.trim()))
-    .find((step) => step.includes(previewRun));
-  assert.ok(uploadStep.includes(previewNumber), `${file}: ${previewNumber}`);
+  const uploadLines = deliverySteps[0].split("\n").map((line) => line.trim());
+  assert.ok(uploadLines.includes(previewNumber), `${file}: ${previewNumber}`);
 };
+
+for (const [file, run] of Object.entries(deliveryRuns)) {
+  const stepName = {
+    "deploy.yml": "      - name: Deploy\n",
+    "ci.yml": "      - name: Upload preview version\n",
+  }[file];
+
+  for (const [label, from, to] of [
+    ["run 行の直前", `        ${run}`, `        if: false\n        ${run}`],
+    ["先頭のキー", stepName, stepName.replace("- ", "- if: false\n        ")],
+  ]) {
+    test(`${file} の配信ステップの${label}に if を足すと失敗する (#563)`, () => {
+      const workflow = readWorkflow(file);
+      const mutated = workflow.replace(from, () => to);
+      assert.notEqual(mutated, workflow, "改変が適用されていない");
+      assert.throws(() => checkWorkflow(file, mutated), {
+        message: `${file}: 配信ステップの if`,
+      });
+    });
+  }
+
+  test(`${file} の別ステップの if には影響されない (#563)`, () => {
+    const workflow = readWorkflow(file);
+    const install = "      - run: pnpm install --frozen-lockfile\n";
+    const mutated = workflow.replaceAll(
+      install,
+      `${install}        if: false\n`
+    );
+    assert.notEqual(mutated, workflow, "改変が適用されていない");
+    checkWorkflow(file, mutated);
+  });
+}
 
 for (const file of Object.keys(expectedLines)) {
   test(`${file} が dist を配信する`, () => {
