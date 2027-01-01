@@ -1793,7 +1793,7 @@ test("本番の既定値で揃った成果物は通る", (t) => {
     "a.css": CSS,
     "404.html": `${page.replace(`<main id="main"></main>`, `<main id="main"><h1>見出し</h1><p>本文</p></main>`)}<meta name="robots" content="noindex">${links("/", "/privacy")}`,
     "index.html": `${titled}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
-    "privacy/index.html": `${titled}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}`,
+    "privacy/index.html": `${titled}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}${links("/")}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
@@ -2786,7 +2786,7 @@ test("inert のリンクの他に操作できる導線があれば通る (#328)"
 const untabbable = (href) => `<a tabindex="-1" href="${href}">x</a>`;
 const contact = "mailto:app@keroway.com";
 
-// 404 からサポートトップへ戻る導線だけを検査する (#374)。
+// 404 とプライバシーポリシーからサポートトップへ戻る導線を検査する (#374, #565)。
 const homeRequired = { ...lenient, requireHomeLink: true };
 const missingHome = {
   source: "404.html",
@@ -2825,12 +2825,40 @@ for (const [name, page, ok] of [
     const files = {
       "index.html": "",
       "404.html": page,
-      "privacy/index.html": "",
+      "privacy/index.html": links("/"),
     };
     // ページ相対のリンク切れの報告 (#450) は除き、必須導線の報告だけを比べる。
     assert.deepEqual(
       check(t, files, homeRequired).broken.filter((b) => !("href" in b)),
       ok ? [] : [missingHome]
+    );
+  });
+}
+
+for (const [name, page, ok] of [
+  ["トップへのリンクが 1 本残れば通る", links("/", "#top"), true],
+  ["相対リンク ../ があれば通る", links("../"), true],
+  ["トップへのリンクが全て消えると失敗する", links(contact), false],
+  [
+    "hidden 内にしか導線がないと失敗する",
+    `<div hidden>${links("/")}</div>`,
+    false,
+  ],
+  [
+    "download 付きの導線しかないと失敗する",
+    '<a download href="/">x</a>',
+    false,
+  ],
+]) {
+  test(`プライバシーポリシーは${name} (#565)`, (t) => {
+    const files = {
+      "index.html": "",
+      "404.html": links("/"),
+      "privacy/index.html": page,
+    };
+    assert.deepEqual(
+      check(t, files, homeRequired).broken.filter((b) => !("href" in b)),
+      ok ? [] : [{ ...missingHome, source: "privacy/index.html" }]
     );
   });
 }

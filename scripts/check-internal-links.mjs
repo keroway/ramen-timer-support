@@ -89,6 +89,8 @@ const NOINDEX_PAGES = new Map([
 ]);
 // /privacy/ へ遷移できるリンクが必須のページ (#312, #347)。
 const PRIVACY_LINK_PAGES = new Set(["index.html", "404.html"]);
+// サポートトップ (/) へ遷移できるリンクが必須のページ (#374, #565)。
+const HOME_LINK_PAGES = new Set(["privacy/index.html", "404.html"]);
 // プライバシーポリシーに必須の言語セクション (日英併記)。
 const POLICY_LANGS = ["ja", "en"];
 // 各言語セクションに必須の項目の番号 (見出し 1〜7) (#356)。
@@ -1623,7 +1625,7 @@ export function checkInternalLinks(
     }
     if (
       requireHomeLink &&
-      source === "404.html" &&
+      HOME_LINK_PAGES.has(source) &&
       !usableLinks.some((h) => isHomeLink(siteOrigin, displayFrom, h))
     ) {
       broken.push({ source, expected: "サポートトップ (/) へのリンク" });
