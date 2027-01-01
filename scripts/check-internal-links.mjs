@@ -66,6 +66,8 @@
 // popover 属性を持つ要素の中身も同じく数えない (#490)。
 // 最終更新日と言語セクションの本文・項目も、閉じた <details> の隠れた部分は
 // 数えない (#546)。
+// トップとプライバシーポリシーのフッター (nav.site-nav) で aria-current="page" が
+// 1 件だけあり自ページを指すこと、404 にはないことも検証する (#566)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -390,6 +392,10 @@ export function findLinks(html) {
   // <template> の中身は文書に現れないので、スタイルシートの有無 (#282) や
   // スキップリンクとその遷移先 (#287) には数えない。
   let templateDepth = 0;
+  // 表示される nav.site-nav の入れ子の深さと、その中の aria-current="page" の
+  // 要素の href (#566)。
+  let siteNavDepth = 0;
+  const currentLinks = [];
   // 見出し以外に文字か数字を持つ <section lang> の言語 (#311, #484)。
   const bodyLangs = new Set();
   // 操作できる公式窓口リンクを持つ <section lang> の言語 (#340)。
@@ -505,6 +511,7 @@ export function findLinks(html) {
         contactText = undefined;
       }
       if (end === "summary") inSummary = false;
+      if (end === "nav" && siteNavDepth > 0) siteNavDepth -= 1;
       if (end === "head") inHead = false;
       if (end === "main" && mainDepth > 0) mainDepth -= 1;
       if (end === "noscript" && noscriptDepth > 0) noscriptDepth -= 1;
@@ -584,6 +591,18 @@ export function findLinks(html) {
     if (!inert && tag === "main") {
       if (mainDepth > 0) mainDepth += 1;
       else if (shown) mainDepth = 1;
+    }
+    if (!inert && tag === "nav") {
+      if (siteNavDepth > 0) siteNavDepth += 1;
+      else if (
+        shown &&
+        (attrs.get("class") ?? "").split(/\s+/).includes("site-nav")
+      ) {
+        siteNavDepth = 1;
+      }
+    }
+    if (siteNavDepth > 0 && shown && attrs.get("aria-current") === "page") {
+      currentLinks.push(attrs.get("href"));
     }
     // 表示される h1〜h3 だけが項目を区切る (h4 以下は項目内の小見出し)。
     // 項目の見出しは言語セクション内のものだけを読む。
@@ -809,6 +828,7 @@ export function findLinks(html) {
     mainHeading,
     mainH1,
     mainBody,
+    currentLinks,
   };
 }
 
@@ -1391,6 +1411,7 @@ export function checkInternalLinks(
     requireMetaDescription = true,
     requireNotFoundBody = true,
     requireMainH1 = true,
+    requireAriaCurrent = true,
   } = {}
 ) {
   const broken = [];
@@ -1431,6 +1452,7 @@ export function checkInternalLinks(
       mainHeading,
       mainH1,
       mainBody,
+      currentLinks,
     } = findLinks(readFileSync(file, "utf8"));
     if (requireMainH1 && CANONICAL_PAGES.has(source) && !mainH1) {
       broken.push({ source, expected: "<main> 内の空でない h1" });
@@ -1629,6 +1651,23 @@ export function checkInternalLinks(
       !usableLinks.some((h) => isHomeLink(siteOrigin, displayFrom, h))
     ) {
       broken.push({ source, expected: "サポートトップ (/) へのリンク" });
+    }
+    if (requireAriaCurrent && NOINDEX_PAGES.has(source)) {
+      // 404 はフッターのどのリンク先でもないので、現在ページの指定を持たない。
+      const isSelf = source === "index.html" ? isHomeLink : isPrivacyLink;
+      const ok =
+        source === "404.html"
+          ? currentLinks.length === 0
+          : currentLinks.length === 1 &&
+            currentLinks[0] !== undefined &&
+            isSelf(siteOrigin, displayFrom, currentLinks[0]);
+      if (!ok) {
+        const expected =
+          source === "404.html"
+            ? 'site-nav に aria-current="page" がないこと'
+            : 'site-nav の自ページへのリンク 1 件だけに aria-current="page"';
+        broken.push({ source, expected });
+      }
     }
     // 参照先の実在は下の assets の照合が担う。ここではタグの削除を検出する (#282)。
     const hasOwnStylesheet = assets.some(

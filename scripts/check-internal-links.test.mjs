@@ -47,6 +47,7 @@ const lenient = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 function check(t, files, options = lenient) {
   const dist = mkdtempSync(join(tmpdir(), "links-"));
@@ -226,6 +227,7 @@ const skipRequired = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 test("全ページに main へのスキップリンクがあれば通る", (t) => {
   const page = `${skip("#main")}<main id="main"></main>`;
@@ -1018,6 +1020,7 @@ const ogRequired = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 
 for (const [name, page] of [
@@ -1361,6 +1364,7 @@ const stylesheetRequired = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 const pageNames = ["404.html", "index.html", "privacy/index.html"];
 
@@ -1695,6 +1699,7 @@ const sitemapRequired = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 
 const canonical = (url) => `<link rel="canonical" href="${url}">`;
@@ -1721,6 +1726,7 @@ const canonicalRequired = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 const top = `${ORIGIN}/`;
 const privacy = `${ORIGIN}/privacy/`;
@@ -1782,6 +1788,66 @@ const policyDate =
 const viewport = (content) => `<meta name="viewport" content="${content}">`;
 const deviceViewport = viewport("width=device-width, initial-scale=1");
 
+// フッターのナビ。current に挙げた href のリンクだけに aria-current を付ける。
+const siteNav = (...current) =>
+  `<nav class="site-nav">${["/", "/privacy/"]
+    .map(
+      (href) =>
+        `<a href="${href}"${current.includes(href) ? ' aria-current="page"' : ""}>x</a>`
+    )
+    .join("")}</nav>`;
+
+// フッターの aria-current だけを本番と同じ既定値で検査する (#566)。
+const ariaRequired = { ...lenient, requireAriaCurrent: true };
+const wrongCurrent = (source) => ({
+  source,
+  expected: 'site-nav の自ページへのリンク 1 件だけに aria-current="page"',
+});
+const currentFiles = (overrides = {}) => ({
+  "index.html": siteNav("/"),
+  "privacy/index.html": siteNav("/privacy/"),
+  "404.html": siteNav(),
+  ...overrides,
+});
+
+test("aria-current が自ページだけを指し 404 にないと通る (#566)", (t) => {
+  assert.deepEqual(check(t, currentFiles(), ariaRequired).broken, []);
+});
+
+for (const [source, self, other] of [
+  ["index.html", "/", "/privacy/"],
+  ["privacy/index.html", "/privacy/", "/"],
+]) {
+  for (const [name, page] of [
+    ["逆転した", siteNav(other)],
+    ["重複した", siteNav(self, other)],
+    ["欠落した", siteNav()],
+    ["site-nav の外にしかない", `<a href="${self}" aria-current="page">x</a>`],
+    ["hidden の nav にしかない", `<div hidden>${siteNav(self)}</div>`],
+    [
+      "href のない要素に付いた",
+      '<nav class="site-nav"><a aria-current="page">x</a></nav>',
+    ],
+  ]) {
+    test(`${source} の aria-current が${name}と失敗する (#566)`, (t) => {
+      const files = currentFiles({ [source]: page });
+      assert.deepEqual(check(t, files, ariaRequired).broken, [
+        wrongCurrent(source),
+      ]);
+    });
+  }
+}
+
+test("404 に aria-current があると失敗する (#566)", (t) => {
+  const files = currentFiles({ "404.html": siteNav("/") });
+  assert.deepEqual(check(t, files, ariaRequired).broken, [
+    {
+      source: "404.html",
+      expected: 'site-nav に aria-current="page" がないこと',
+    },
+  ]);
+});
+
 test("本番の既定値で揃った成果物は通る", (t) => {
   const page = `<html lang="ja">${og("https://other.example/a.png")}<link rel="stylesheet" href="/a.css">${skip("#main")}<main id="main"></main>${bothIcons}${deviceViewport}`;
   const titled = page.replace(
@@ -1792,8 +1858,8 @@ test("本番の既定値で揃った成果物は通る", (t) => {
     ...iconFiles,
     "a.css": CSS,
     "404.html": `${page.replace(`<main id="main"></main>`, `<main id="main"><h1>見出し</h1><p>本文</p></main>`)}<meta name="robots" content="noindex">${links("/", "/privacy")}`,
-    "index.html": `${titled}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}`,
-    "privacy/index.html": `${titled}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}${links("/")}`,
+    "index.html": `${titled}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/`)}${links("mailto:app@keroway.com", "/privacy")}${siteNav("/")}`,
+    "privacy/index.html": `${titled}${headOf(`${ogText}${metaDesc("説明")}`)}${selfUrl(`${ORIGIN}/privacy/`)}${policyDate}${langSection("ja", `${policyItems()}${mail}`)}${langSection("en", `${policyItems()}${mail}`)}${links("/")}${siteNav("/privacy/")}`,
     "robots.txt": robots,
     "sitemap-index.xml": sitemapIndex,
     "sitemap-0.xml": urlsetOf(`${ORIGIN}/`, `${ORIGIN}/privacy/`),
@@ -1930,6 +1996,7 @@ const robotsRequired = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 const robotsMeta = (content) => `<meta name="robots" content="${content}">`;
 
@@ -2250,6 +2317,7 @@ const contactRequired = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 
 for (const href of [
@@ -2431,6 +2499,7 @@ const langRequired = {
   requireMetaDescription: false,
   requireNotFoundBody: false,
   requireMainH1: false,
+  requireAriaCurrent: false,
 };
 
 test("日英の本文があれば入れ子の section でも通る (#311)", (t) => {
