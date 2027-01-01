@@ -67,7 +67,8 @@
 // 最終更新日と言語セクションの本文・項目も、閉じた <details> の隠れた部分は
 // 数えない (#546)。
 // トップとプライバシーポリシーのフッター (nav.site-nav) で aria-current="page" が
-// 1 件だけあり自ページを指すこと、404 にはないことも検証する (#566)。
+// 1 件だけあり自ページを指すこと、404 にはないことも検証する (#566)。inert の中と
+// 閉じた details の隠れた部分の指定は数えない (#570)。
 
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -601,7 +602,15 @@ export function findLinks(html) {
         siteNavDepth = 1;
       }
     }
-    if (siteNavDepth > 0 && shown && attrs.get("aria-current") === "page") {
+    // inert の部分木と閉じた details の隠れた部分は操作できないので数えない (#570)。
+    if (
+      siteNavDepth > 0 &&
+      shown &&
+      !inInert &&
+      !attrs.has("inert") &&
+      !inClosedDetails &&
+      attrs.get("aria-current") === "page"
+    ) {
       currentLinks.push(attrs.get("href"));
     }
     // 表示される h1〜h3 だけが項目を区切る (h4 以下は項目内の小見出し)。

@@ -1838,6 +1838,37 @@ for (const [source, self, other] of [
   }
 }
 
+for (const [source, self] of [
+  ["index.html", "/"],
+  ["privacy/index.html", "/privacy/"],
+]) {
+  for (const [name, page] of [
+    ["inert の nav", siteNav(self).replace("<nav", "<nav inert")],
+    ["inert の祖先", `<div inert>${siteNav(self)}</div>`],
+    [
+      "inert のリンク",
+      siteNav(self).replace(`<a href="${self}"`, `<a inert href="${self}"`),
+    ],
+    [
+      "閉じた details",
+      `<details><summary>x</summary>${siteNav(self)}</details>`,
+    ],
+  ]) {
+    test(`${source} の aria-current が${name}にしかないと失敗する (#570)`, (t) => {
+      const files = currentFiles({ [source]: page });
+      assert.deepEqual(check(t, files, ariaRequired).broken, [
+        wrongCurrent(source),
+      ]);
+    });
+  }
+
+  test(`${source} の aria-current が開いた details にあれば通る (#570)`, (t) => {
+    const page = `<details open><summary>x</summary>${siteNav(self)}</details>`;
+    const files = currentFiles({ [source]: page });
+    assert.deepEqual(check(t, files, ariaRequired).broken, []);
+  });
+}
+
 test("404 に aria-current があると失敗する (#566)", (t) => {
   const files = currentFiles({ "404.html": siteNav("/") });
   assert.deepEqual(check(t, files, ariaRequired).broken, [
