@@ -357,6 +357,35 @@ const CASES = [
     expectedStderr: "白文字前提",
   },
   {
+    name: "cta_bg_white_by_simultaneous_sibling_media",
+    css:
+      `${CSS_SOURCE}\n:root {\n  --combined-bg: #8b3d1a;\n}\n` +
+      "@media (min-width: 600px) {\n  :root {\n    --color-cta-bg: var(--combined-bg);\n  }\n}\n" +
+      "@media (prefers-contrast: more) {\n  :root {\n    --combined-bg: #ffffff;\n  }\n}\n",
+    expectedExitCode: 1,
+    expectedStderr: "白文字との対比",
+  },
+  {
+    name: "cta_bg_dark_by_simultaneous_sibling_media_safe",
+    css:
+      `${CSS_SOURCE}\n:root {\n  --combined-bg: #8b3d1a;\n}\n` +
+      "@media (min-width: 600px) {\n  :root {\n    --color-cta-bg: var(--combined-bg);\n  }\n}\n" +
+      "@media (prefers-contrast: more) {\n  :root {\n    --combined-bg: #5a2a10;\n  }\n}\n",
+    expectedExitCode: 0,
+  },
+  {
+    name: "too_many_sibling_conditions_rejected",
+    css:
+      CSS_SOURCE +
+      Array.from(
+        { length: 11 },
+        (_, i) =>
+          `\n@media (min-width: ${1000 + i}px) {\n  .x { margin: 0; }\n}\n`
+      ).join(""),
+    expectedExitCode: 1,
+    expectedStderr: "同時成立の組み合わせを検査できません",
+  },
+  {
     name: "cta_primary_white_text_in_width_media_safe",
     css: `${CSS_SOURCE}\n@media (max-width: 600px) {\n  .cta-primary {\n    color: #ffffff;\n  }\n}\n`,
     expectedExitCode: 0,
