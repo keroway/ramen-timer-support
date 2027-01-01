@@ -109,6 +109,17 @@ const checkWorkflow = (file, workflow) => {
     );
   // 配信コマンドが残っていても、if でステップごと飛ばせる (#563)。
   for (const step of deliverySteps) {
+    // 下の 2 つの検査はキーが 8 桁にある前提なので、字下げが違えば失敗させる。
+    const indented = step
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .some((line) =>
+        [
+          `      - ${deliveryRuns[file]}`,
+          `        ${deliveryRuns[file]}`,
+        ].includes(line)
+      );
+    assert.ok(indented, `${file}: 配信ステップの字下げ`);
     assert.ok(!stepCondition.test(step), `${file}: 配信ステップの if`);
     // 配信に失敗してもジョブが成功扱いになる (#569)。
     assert.ok(
@@ -177,6 +188,20 @@ for (const [file, run] of Object.entries(deliveryRuns)) {
       });
     }
   }
+
+  test(`${file} の字下げを変えて continue-on-error を足すと失敗する (#569)`, () => {
+    const workflow = readWorkflow(file);
+    const mutated = workflow
+      .replace(
+        `        ${run}`,
+        () => `        continue-on-error: true\n        ${run}`
+      )
+      .replace(/^(?= {6})/gm, "  ");
+    assert.notEqual(mutated, workflow, "改変が適用されていない");
+    assert.throws(() => checkWorkflow(file, mutated), {
+      message: `${file}: 配信ステップの字下げ`,
+    });
+  });
 
   test(`${file} の配信ステップの continue-on-error: false は通る (#569)`, () => {
     const workflow = readWorkflow(file);
