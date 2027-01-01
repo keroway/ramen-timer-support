@@ -92,6 +92,10 @@ const deliveryRuns = { "deploy.yml": deployRun, "ci.yml": previewRun };
 // ステップ直下の if キーだけを拾う（env や run の中身は対象外）。
 const stepCondition = /^(?: {6}- | {8})["']?if["']?\s*:/m;
 
+// 値がリテラルの false でなければ、式を含めて失敗を許容しうるとみなす。
+const stepContinueOnError =
+  /^(?: {6}- | {8})["']?continue-on-error["']?\s*:(?![ \t]*false[ \t]*(?:#.*)?$)/m;
+
 // 部分一致では末尾の引数追加やコメント化を見逃すため、行全体を照合する (#512)。
 const checkWorkflow = (file, workflow) => {
   const lines = workflow.split("\n").map((line) => line.trim());
@@ -105,7 +109,23 @@ const checkWorkflow = (file, workflow) => {
     );
   // 配信コマンドが残っていても、if でステップごと飛ばせる (#563)。
   for (const step of deliverySteps) {
+    // 下の 2 つの検査はキーが 8 桁にある前提なので、字下げが違えば失敗させる。
+    const indented = step
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .some((line) =>
+        [
+          `      - ${deliveryRuns[file]}`,
+          `        ${deliveryRuns[file]}`,
+        ].includes(line)
+      );
+    assert.ok(indented, `${file}: 配信ステップの字下げ`);
     assert.ok(!stepCondition.test(step), `${file}: 配信ステップの if`);
+    // 配信に失敗してもジョブが成功扱いになる (#569)。
+    assert.ok(
+      !stepContinueOnError.test(step),
+      `${file}: 配信ステップの continue-on-error`
+    );
   }
   if (file !== "ci.yml") return;
   // env は別ステップに効かないので、番号の渡し元は配信コマンドと同じステップに限る。
@@ -139,6 +159,66 @@ for (const [file, run] of Object.entries(deliveryRuns)) {
     const mutated = workflow.replaceAll(
       install,
       `${install}        if: false\n`
+    );
+    assert.notEqual(mutated, workflow, "改変が適用されていない");
+    checkWorkflow(file, mutated);
+  });
+
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions の式をそのまま挿入する
+  for (const value of ["true", "${{ github.ref != '' }}"]) {
+    for (const [label, from, to] of [
+      [
+        "run 行の直前",
+        `        ${run}`,
+        `        continue-on-error: ${value}\n        ${run}`,
+      ],
+      [
+        "先頭のキー",
+        stepName,
+        stepName.replace("- ", () => `- continue-on-error: ${value}\n        `),
+      ],
+    ]) {
+      test(`${file} の配信ステップの${label}に continue-on-error: ${value} を足すと失敗する (#569)`, () => {
+        const workflow = readWorkflow(file);
+        const mutated = workflow.replace(from, () => to);
+        assert.notEqual(mutated, workflow, "改変が適用されていない");
+        assert.throws(() => checkWorkflow(file, mutated), {
+          message: `${file}: 配信ステップの continue-on-error`,
+        });
+      });
+    }
+  }
+
+  test(`${file} の字下げを変えて continue-on-error を足すと失敗する (#569)`, () => {
+    const workflow = readWorkflow(file);
+    const mutated = workflow
+      .replace(
+        `        ${run}`,
+        () => `        continue-on-error: true\n        ${run}`
+      )
+      .replace(/^(?= {6})/gm, "  ");
+    assert.notEqual(mutated, workflow, "改変が適用されていない");
+    assert.throws(() => checkWorkflow(file, mutated), {
+      message: `${file}: 配信ステップの字下げ`,
+    });
+  });
+
+  test(`${file} の配信ステップの continue-on-error: false は通る (#569)`, () => {
+    const workflow = readWorkflow(file);
+    const mutated = workflow.replace(
+      `        ${run}`,
+      () => `        continue-on-error: false\n        ${run}`
+    );
+    assert.notEqual(mutated, workflow, "改変が適用されていない");
+    checkWorkflow(file, mutated);
+  });
+
+  test(`${file} の別ステップの continue-on-error には影響されない (#569)`, () => {
+    const workflow = readWorkflow(file);
+    const install = "      - run: pnpm install --frozen-lockfile\n";
+    const mutated = workflow.replaceAll(
+      install,
+      () => `${install}        continue-on-error: true\n`
     );
     assert.notEqual(mutated, workflow, "改変が適用されていない");
     checkWorkflow(file, mutated);
