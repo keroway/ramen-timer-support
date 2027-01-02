@@ -611,7 +611,9 @@ export function findLinks(html) {
       !inClosedDetails &&
       attrs.get("aria-current") === "page"
     ) {
-      currentLinks.push(attrs.get("href"));
+      // download 付きは遷移せず保存するので、件数には数えるが自ページ宛てとは
+      // 認めない (#573)。
+      currentLinks.push(attrs.has("download") ? undefined : attrs.get("href"));
     }
     // 表示される h1〜h3 だけが項目を区切る (h4 以下は項目内の小見出し)。
     // 項目の見出しは言語セクション内のものだけを読む。

@@ -1862,6 +1862,17 @@ for (const [source, self] of [
     });
   }
 
+  test(`${source} の aria-current のリンクが download 付きだと失敗する (#573)`, (t) => {
+    const page = siteNav(self).replace(
+      `<a href="${self}"`,
+      `<a download href="${self}"`
+    );
+    const files = currentFiles({ [source]: page });
+    assert.deepEqual(check(t, files, ariaRequired).broken, [
+      wrongCurrent(source),
+    ]);
+  });
+
   test(`${source} の aria-current が開いた details にあれば通る (#570)`, (t) => {
     const page = `<details open><summary>x</summary>${siteNav(self)}</details>`;
     const files = currentFiles({ [source]: page });
