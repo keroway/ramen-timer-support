@@ -1862,6 +1862,28 @@ for (const [source, self] of [
     });
   }
 
+  test(`${source} の aria-current のリンクが download 付きだと失敗する (#573)`, (t) => {
+    const page = siteNav(self).replace(
+      `<a href="${self}"`,
+      `<a download href="${self}"`
+    );
+    const files = currentFiles({ [source]: page });
+    assert.deepEqual(check(t, files, ariaRequired).broken, [
+      wrongCurrent(source),
+    ]);
+  });
+
+  test(`${source} の aria-current が download 付きリンクと重複すると失敗する (#573)`, (t) => {
+    const page = siteNav(self).replace(
+      "</nav>",
+      `<a download href="${self}" aria-current="page">x</a></nav>`
+    );
+    const files = currentFiles({ [source]: page });
+    assert.deepEqual(check(t, files, ariaRequired).broken, [
+      wrongCurrent(source),
+    ]);
+  });
+
   test(`${source} の aria-current が開いた details にあれば通る (#570)`, (t) => {
     const page = `<details open><summary>x</summary>${siteNav(self)}</details>`;
     const files = currentFiles({ [source]: page });
@@ -1871,6 +1893,17 @@ for (const [source, self] of [
 
 test("404 に aria-current があると失敗する (#566)", (t) => {
   const files = currentFiles({ "404.html": siteNav("/") });
+  assert.deepEqual(check(t, files, ariaRequired).broken, [
+    {
+      source: "404.html",
+      expected: 'site-nav に aria-current="page" がないこと',
+    },
+  ]);
+});
+
+test("404 の download 付きリンクに aria-current があると失敗する (#573)", (t) => {
+  const page = siteNav("/").replace('<a href="/"', '<a download href="/"');
+  const files = currentFiles({ "404.html": page });
   assert.deepEqual(check(t, files, ariaRequired).broken, [
     {
       source: "404.html",
